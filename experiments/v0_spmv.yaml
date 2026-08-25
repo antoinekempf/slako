@@ -10,7 +10,6 @@ matrices:
     source: matrix_market
     params:
       path: data/small_q1.mtx
-      rhs: data/small_q1_rhs.mtx
     tags:
       physics: neutron_diffusion
       discretization: DG-Q1
@@ -20,7 +19,7 @@ kernels: [spmv]
 
 axes:
   format:         [csr, bsr]
-  block_size:     [1, 4, 8]
+  block_size:     [1, 2, 4, 8]
   spmv_algorithm: [default, native, tpl]
   arith:          [fp64]
   reorder:        [natural]

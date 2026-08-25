@@ -83,6 +83,7 @@ add_library(slako SHARED
   src/engine/ExperimentSpec.cpp
   src/io/MatrixBundle.cpp
   src/io/MatrixMarketSource.cpp
+  src/io/DgStructuredSource.cpp
   src/format/Operator.cpp
   src/kernels/Kernel.cpp
   src/kernels/SpmvKernel.cpp

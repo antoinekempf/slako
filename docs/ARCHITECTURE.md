@@ -82,6 +82,22 @@ record.
 This is recorded here so the technique is not reintroduced without a
 `perf stat` validation showing an actual change in LLC miss rate.
 
+## Generated operators
+
+`dg_structured` builds the sparsity pattern of a DG operator on a structured
+grid from `(nx, ny, nz, p)` alone. It exists because a MatrixMarket export of a
+realistic operator runs to gigabytes of text, cannot be committed, and costs
+minutes of parsing per run.
+
+Validated two ways against an exported `small_q1` (10x10x10, Q1): the five
+structural statistics match exactly (rows, nnz, mean/min/max nnz per row,
+profile bandwidth), and SpMV timings agree to within the measurement noise
+across every block size tested.
+
+It does not replace the real matrices for anything sensitive to coefficients --
+a solver's iteration count is a property of the physics, not of the sparsity
+pattern.
+
 ## Known open points
 
 - The MatrixMarket reader lives in `KokkosSparse::Impl` — not a stable API. It
@@ -96,9 +112,6 @@ This is recorded here so the technique is not reintroduced without a
   experiment prunes that combination by constraint.
 - The git SHA in provenance is captured at *configure* time, not build time, so
   it goes stale after a few commits without reconfiguring.
-- Test matrices are not committed (size), so results are not yet reproducible
-  by a third party. A `generated` matrix source would fix this and is the main
-  gap for the platform's stated purpose.
 
 ## Extension points not yet used
 

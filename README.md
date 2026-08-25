@@ -125,6 +125,23 @@ LLC reports a bandwidth no application will ever see.
 - **fetched at build time** -- anything that does not influence a measurement
   and clones quickly (yaml-cpp, nlohmann/json).
 
+## Reproducing a result
+
+Test matrices are not committed: a realistic DG operator exports to gigabytes
+of MatrixMarket text. Instead, the `dg_structured` source generates the same
+sparsity structure from four parameters, so an experiment is fully described by
+its YAML file:
+
+```yaml
+  - id: gen_q1_32
+    source: dg_structured
+    params: {nx: 32, ny: 32, nz: 32, p: 1}
+```
+
+Generated and exported operators of the same configuration agree on both
+structure and SpMV timings (see docs/ARCHITECTURE.md), so a result obtained on
+one machine can be reproduced on another with no data transfer.
+
 ## Extending
 
 - **a kernel** -- implement `Kernel` (5 methods), add one `SLAKO_REGISTER`

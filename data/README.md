@@ -15,6 +15,7 @@ ratio at 1.0.
 |---|---|---|---|---|---|---|---|
 | `small_q1` | diffusion-dg | DG-Q1 3D | 10x10x10 | 8 000 | 409 600 | 8 | fits in LLC |
 | `medium_q1` | diffusion-dg | DG-Q1 3D | 32x32x32 | 262 144 | 14 286 848 | 8 | exceeds LLC |
+| `medium_q2` | diffusion-dg | DG-Q2 3D | 32x32x32 | 884 736 | 162 736 128 | 27 | exceeds LLC |
 
 `small_q1` is kept deliberately: two matrices identical in structure, one in
 cache and one not, measured on the same machine and written to the same result
@@ -24,3 +25,8 @@ throughput -- compare `working_set_bytes` against `llc_bytes` in any record.
 
 To add an operator: export it as MatrixMarket (`coordinate real general`), add
 a row here, and reference it from an experiment YAML.
+
+Most experiments should use `dg_structured` rather than an exported file: it
+needs no data transfer and lets anyone reproduce a measurement. The exported
+matrices above are kept to validate the generator and for anything sensitive to
+the actual coefficients.

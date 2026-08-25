@@ -33,7 +33,8 @@ add_library(slako SHARED
   src/engine/Expander.cpp
   src/engine/ExperimentSpec.cpp
   src/io/MatrixBundle.cpp
-  src/io/MatrixMarketSource.cpp)
+  src/io/MatrixMarketSource.cpp
+  src/format/Operator.cpp)
 
 target_include_directories(slako PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

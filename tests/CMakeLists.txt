@@ -13,3 +13,7 @@ add_test(NAME expander COMMAND test_expander)
 add_executable(test_matrix test_matrix.cpp)
 target_link_libraries(test_matrix PRIVATE slako)
 add_test(NAME matrix COMMAND test_matrix)
+
+add_executable(test_operator test_operator.cpp)
+target_link_libraries(test_operator PRIVATE slako)
+add_test(NAME operator COMMAND test_operator)

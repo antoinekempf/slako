@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: BSD-3-Clause
+#include <cassert>
+#include <iostream>
+#include <slako/core/Types.hpp>
+
+int main() {
+  for (auto f : {slako::Format::Csr, slako::Format::Bsr}) {
+    slako::Format back;
+    assert(slako::from_string(slako::to_string(f), back) && back == f);
+  }
+  slako::Format f;
+  assert(!slako::from_string("ellpack", f));  
+  assert(slako::accepted_values("format").size() == 2);
+  std::cout << "types: ok\n";
+  return 0;
+}

@@ -20,7 +20,7 @@ kernels: [spmv]
 axes:
   format:         [csr, bsr]
   block_size:     [1, 2, 4, 8]
-  spmv_algorithm: [default, native, tpl]
+  spmv_algorithm: [default, fast_setup, native, native_merge_path]
   arith:          [fp64]
   reorder:        [natural]
 

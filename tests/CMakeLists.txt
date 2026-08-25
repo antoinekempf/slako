@@ -17,3 +17,7 @@ add_test(NAME matrix COMMAND test_matrix)
 add_executable(test_operator test_operator.cpp)
 target_link_libraries(test_operator PRIVATE slako)
 add_test(NAME operator COMMAND test_operator)
+
+add_executable(test_spmv test_spmv.cpp)
+target_link_libraries(test_spmv PRIVATE slako)
+add_test(NAME spmv COMMAND test_spmv)

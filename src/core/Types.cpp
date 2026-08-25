@@ -26,9 +26,11 @@ template <> const std::map<Reorder, std::string>& table() {
 }
 
 template <> const std::map<SpmvAlgo, std::string>& table() {
-  static const std::map<SpmvAlgo, std::string> t{{SpmvAlgo::Default, "default"},
-                                                 {SpmvAlgo::Native, "native"},
-                                                 {SpmvAlgo::Tpl, "tpl"}};
+  static const std::map<SpmvAlgo, std::string> t{
+      {SpmvAlgo::Default, "default"},
+      {SpmvAlgo::FastSetup, "fast_setup"},
+      {SpmvAlgo::Native, "native"},
+      {SpmvAlgo::NativeMergePath, "native_merge_path"}};
   return t;
 }
 

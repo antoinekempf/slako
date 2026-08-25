@@ -15,7 +15,7 @@ enum class Arith   { Fp64 };
 
 enum class Reorder { Natural };
 
-enum class SpmvAlgo { Default, Native, Tpl };
+enum class SpmvAlgo { Default, FastSetup, Native, NativeMergePath };
 
 std::string to_string(Format);
 std::string to_string(Arith);

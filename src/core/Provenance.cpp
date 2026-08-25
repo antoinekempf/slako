@@ -5,6 +5,7 @@
 #include <ctime>
 #include <fstream>
 #include <sstream>
+#include <cstdlib>
 
 #include <Kokkos_Core.hpp>
 
@@ -55,6 +56,9 @@ const Provenance& Provenance::capture() {
     x.timestamp_utc = utc_now();
     x.llc_bytes = static_cast<double>(sysconf(_SC_LEVEL3_CACHE_SIZE));
     x.flush_bytes = static_cast<double>(flush_buffer_bytes());
+    x.omp_proc_bind = getenv("OMP_PROC_BIND") ? getenv("OMP_PROC_BIND") : "(unset)";
+    x.omp_places    = getenv("OMP_PLACES")    ? getenv("OMP_PLACES")    : "(unset)";
+    x.omp_num_threads = getenv("OMP_NUM_THREADS") ? getenv("OMP_NUM_THREADS") : "(unset)";
     return x;
   }();
   return p;
@@ -73,6 +77,9 @@ std::map<std::string, std::string> Provenance::as_map() const {
           {"hostname", hostname},
           {"timestamp_utc", timestamp_utc},
           {"concurrency", std::to_string(concurrency)},
+          {"omp_num_threads", omp_num_threads},
+          {"omp_proc_bind", omp_proc_bind},
+          {"omp_places", omp_places},
           {"llc_bytes", std::to_string(llc_bytes)},
           {"flush_bytes", std::to_string(flush_bytes)}};
 }

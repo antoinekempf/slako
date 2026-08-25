@@ -50,4 +50,8 @@ RunContext build_context(const ExperimentSpec&, const RunSpec&);
 // tard s'il est laissé au nettoyage de fin de processus.
 void clear_flush_buffer();
 
+// Taille du buffer de vidage de cache, reportée dans la provenance : un flush
+// plus petit que le LLC donne l'illusion d'avoir purgé.
+std::size_t flush_buffer_bytes();
+
 }  // namespace slako

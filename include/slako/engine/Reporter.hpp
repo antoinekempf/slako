@@ -32,4 +32,9 @@ class Reporter {
 
 std::unique_ptr<Reporter> make_console_reporter(std::ostream&);
 
+// JSON Lines est l'artefact archivé de référence : un enregistrement complet
+// par ligne, provenance incluse, ajout en fin de fichier, concaténable entre
+// machines avec cat, lisible par pandas en un appel.
+std::unique_ptr<Reporter> make_jsonl_reporter(const std::string& path);
+
 }  // namespace slako

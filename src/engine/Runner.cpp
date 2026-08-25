@@ -3,10 +3,20 @@
 
 #include <iostream>
 #include <stdexcept>
+#include <unistd.h>
 
 #include <Kokkos_Core.hpp>
 
 namespace slako {
+
+// Taille du buffer de vidage : 4x le LLC détecté. Une constante en dur
+// suffirait sur cette machine mais pas sur les puces à très gros cache, et un
+// flush plus petit que le LLC donne l'illusion d'avoir purgé.
+std::size_t flush_buffer_bytes() {
+  const long llc = sysconf(_SC_LEVEL3_CACHE_SIZE);
+  return (llc > 0) ? static_cast<std::size_t>(llc) * 4 : (256u << 20);
+}
+
 namespace {
 
 // Vide le dernier niveau de cache entre les répétitions. Sans ça, une matrice
@@ -14,10 +24,11 @@ namespace {
 // verra jamais, et tout l'intérêt de l'exercice -- fournir un chiffre auquel
 // un développeur de bibliothèque peut se fier -- disparaît.
 //
-// Le buffer est un static local : il doit donc être libéré avant
-// Kokkos::finalize, d'où clear_flush_buffer() appelé par le driver.
+// Le buffer est un static local : il doit être libéré avant Kokkos::finalize,
+// d'où clear_flush_buffer() appelé par le driver.
 Kokkos::View<char*, Kokkos::DefaultExecutionSpace>& flush_buffer() {
-  static Kokkos::View<char*, Kokkos::DefaultExecutionSpace> buf("slako::flush", 128u << 20);
+  static Kokkos::View<char*, Kokkos::DefaultExecutionSpace> buf("slako::flush",
+                                                                flush_buffer_bytes());
   return buf;
 }
 

@@ -8,12 +8,15 @@ description: >
 matrices:
   - id: small_q1
     source: matrix_market
-    params:
-      path: data/small_q1.mtx
-    tags:
-      physics: neutron_diffusion
-      discretization: DG-Q1
-      origin: diffusion-dg
+    params: {path: data/small_q1.mtx}
+    tags: {physics: neutron_diffusion, discretization: DG-Q1, mesh: 10x10x10,
+           regime: in_cache}
+
+  - id: medium_q1
+    source: matrix_market
+    params: {path: data/medium_q1.mtx}
+    tags: {physics: neutron_diffusion, discretization: DG-Q1, mesh: 32x32x32,
+           regime: out_of_cache}
 
 kernels: [spmv]
 

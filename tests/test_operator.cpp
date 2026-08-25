@@ -44,6 +44,16 @@ int main(int argc, char** argv) {
     bool threw = false;
     try { slako::Operator::build(m, slako::Format::Bsr, 3); } catch (...) { threw = true; }
     assert(threw);
+
+    // Invariant du modèle : le pire cas ne peut pas être sous le meilleur cas.
+    // Si cette assertion tombe pour un block_size, le modèle est mal posé --
+    // pas la mesure.
+    for (int bs : {1, 2, 4}) {
+      const auto o = slako::Operator::build(m, slako::Format::Bsr, bs);
+      const auto c = o.spmv_cost(m);
+      assert(c.bytes_max >= c.bytes_min);
+      assert(std::abs(o.fill_ratio() - 1.0) < 1e-12);
+    }
   }
   slako::clear_matrix_cache();
   std::cout << "operator: ok\n";

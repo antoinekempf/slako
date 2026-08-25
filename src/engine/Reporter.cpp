@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include <slako/engine/Reporter.hpp>
+#include <slako/core/Provenance.hpp>
 
+#include <nlohmann/json.hpp>
 #include <iomanip>
+#include <fstream>
 
 namespace slako {
 
@@ -61,6 +64,68 @@ class ConsoleReporter final : public Reporter {
 };
 
 }  // namespace
+
+namespace {
+
+nlohmann::json to_json(const RunRecord& r, const std::string& statistic) {
+  const auto d = DerivedMetrics::from(r, statistic);
+  nlohmann::json j;
+  j["schema"]       = "slako/result/v1";
+  j["experiment"]   = r.experiment;
+  j["run_id"]       = r.run_id;
+  j["matrix_id"]    = r.matrix_id;
+  j["kernel"]       = r.kernel;
+  j["config"]       = r.config;
+  j["matrix_stats"] = r.matrix_stats;
+  j["notes"]        = r.notes;
+  j["ok"]           = r.ok;
+  if (!r.ok) j["error"] = r.error;
+
+  j["cost"] = {{"flops", r.cost.flops},
+               {"bytes_min", r.cost.bytes_min},
+               {"bytes_max", r.cost.bytes_max}};
+
+  // Les échantillons bruts sont conservés, pas seulement le résumé : c'est le
+  // seul moyen pour un lecteur de recalculer une autre statistique, ou de voir
+  // qu'un run était bruité.
+  j["timing"] = {{"statistic", statistic},
+                 {"repetitions", r.samples.n()},
+                 {"setup_time_s", r.setup_time_s},
+                 {"samples_s", r.samples.t}};
+
+  j["derived"] = {{"time_s", d.time_s}, {"gflops", d.gflops},
+                  {"gbps_min", d.gbps_min}, {"gbps_max", d.gbps_max},
+                  {"rel_mad", d.rel_mad}};
+
+  j["verification"] = {{"performed", r.verification.performed},
+                       {"passed", r.verification.passed},
+                       {"rel_2norm", r.verification.rel_2norm}};
+
+  j["provenance"] = Provenance::capture().as_map();
+  return j;
+}
+
+class JsonlReporter final : public Reporter {
+ public:
+  explicit JsonlReporter(const std::string& path) : out_(path, std::ios::app) {
+    if (!out_) throw std::runtime_error("slako: impossible d'ouvrir " + path);
+  }
+  void write(const RunRecord& r) override {
+    out_ << to_json(r, "median").dump() << '\n';
+    // Vidé à chaque enregistrement : un job tué en cours de sweep conserve
+    // tout ce qui est déjà mesuré.
+    out_.flush();
+  }
+
+ private:
+  std::ofstream out_;
+};
+
+}  // namespace
+
+std::unique_ptr<Reporter> make_jsonl_reporter(const std::string& p) {
+  return std::make_unique<JsonlReporter>(p);
+}
 
 std::unique_ptr<Reporter> make_console_reporter(std::ostream& os) {
   return std::make_unique<ConsoleReporter>(os);

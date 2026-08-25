@@ -63,7 +63,8 @@ Operator Operator::build(const MatrixBundle& m, Format f, int block_size) {
     // Valeurs réellement stockées = blocs * b^2, zéros structurels compris.
     // C'est ce qui traverse le bus, indépendamment du fait que certains
     // éléments soient nuls.
-    op.stored_values_ = static_cast<double>(op.bsr_.nnz());
+    const double b = static_cast<double>(block_size);
+    op.stored_values_ = static_cast<double>(op.bsr_.nnz()) * b * b;
     op.fill_ratio_ = m.nnz ? op.stored_values_ / static_cast<double>(m.nnz) : 1.0;
   }
 

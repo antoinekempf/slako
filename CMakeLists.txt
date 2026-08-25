@@ -36,7 +36,9 @@ add_library(slako SHARED
   src/io/MatrixMarketSource.cpp
   src/format/Operator.cpp
   src/kernels/Kernel.cpp
-  src/kernels/SpmvKernel.cpp)
+  src/kernels/SpmvKernel.cpp
+  src/engine/Runner.cpp
+  src/engine/Reporter.cpp)
 
 target_include_directories(slako PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

@@ -27,6 +27,8 @@ axes:
 constraints:
   - when:    {format: csr}
     require: {block_size: 1}
+  - when:    {spmv_algorithm: native_merge_path}
+    require: {format: csr}
 
 measure:
   warmup: 20

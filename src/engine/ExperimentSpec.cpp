@@ -4,9 +4,13 @@
 #include <algorithm>
 #include <set>
 #include <stdexcept>
+#include <fstream>
+#include <sstream>
 
 #include <slako/core/Types.hpp>
 #include <slako/engine/Expander.hpp>
+
+#include <yaml-cpp/yaml.h>
 
 namespace slako {
 namespace {
@@ -31,7 +35,89 @@ bool axis_value_ok(const std::string& axis, const std::string& value) {
   return std::find(accepted.begin(), accepted.end(), value) != accepted.end();
 }
 
+std::string scalar(const YAML::Node& n, const std::string& where) {
+  if (!n || !n.IsScalar()) fail("valeur scalaire attendue en " + where);
+  return n.as<std::string>();
+}
+
+std::map<std::string, std::string> string_map(const YAML::Node& n,
+                                              const std::string& where) {
+  std::map<std::string, std::string> m;
+  if (!n) return m;
+  if (!n.IsMap()) fail("table attendue en " + where);
+  for (const auto& kv : n) m[kv.first.as<std::string>()] = scalar(kv.second, where);
+  return m;
+}
+
 }  // namespace
+
+ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
+  YAML::Node root;
+  try {
+    root = YAML::Load(text);
+  } catch (const YAML::Exception& e) {
+    fail(std::string("YAML mal formé : ") + e.what());
+  }
+
+  ExperimentSpec s;
+  if (root["schema"]) s.schema = scalar(root["schema"], "schema");
+  if (root["name"]) s.name = scalar(root["name"], "name");
+  if (root["description"]) s.description = scalar(root["description"], "description");
+
+  for (const auto& m : root["matrices"]) {
+    MatrixEntry e;
+    e.id     = scalar(m["id"], "matrices[].id");
+    e.source = scalar(m["source"], "matrices[].source");
+    e.params = string_map(m["params"], "matrices[].params");
+    e.tags   = string_map(m["tags"], "matrices[].tags");
+    s.matrices.push_back(std::move(e));
+  }
+
+  for (const auto& k : root["kernels"]) s.kernels.push_back(k.as<std::string>());
+
+  for (const auto& axis : root["axes"]) {
+    const auto name = axis.first.as<std::string>();
+    if (!axis.second.IsSequence()) fail("l'axe '" + name + "' doit être une liste");
+    for (const auto& v : axis.second) s.axes[name].push_back(scalar(v, "axes." + name));
+  }
+
+  for (const auto& c : root["constraints"]) {
+    Constraint con;
+    con.when    = string_map(c["when"], "constraints[].when");
+    con.require = string_map(c["require"], "constraints[].require");
+    if (con.when.empty() || con.require.empty())
+      fail("une contrainte exige à la fois 'when' et 'require'");
+    s.constraints.push_back(std::move(con));
+  }
+
+  if (const auto m = root["measure"]) {
+    if (m["warmup"])      s.measure.warmup      = m["warmup"].as<int>();
+    if (m["repetitions"]) s.measure.repetitions = m["repetitions"].as<int>();
+    if (m["min_time_s"])  s.measure.min_time_s  = m["min_time_s"].as<double>();
+    if (m["timeout_s"])   s.measure.timeout_s   = m["timeout_s"].as<double>();
+    if (m["statistic"])   s.measure.statistic   = scalar(m["statistic"], "measure.statistic");
+    if (m["flush_cache"]) s.measure.flush_cache = m["flush_cache"].as<bool>();
+  }
+
+  if (const auto v = root["verify"]) {
+    if (v["enabled"])       s.verify.enabled       = v["enabled"].as<bool>();
+    if (v["rel_2norm_tol"]) s.verify.rel_2norm_tol = v["rel_2norm_tol"].as<double>();
+    s.verify.reference = string_map(v["reference"], "verify.reference");
+  }
+
+  if (const auto o = root["output"])
+    if (o["dir"]) s.output_dir = scalar(o["dir"], "output.dir");
+
+  return s;
+}
+
+ExperimentSpec ExperimentSpec::from_file(const std::string& path) {
+  std::ifstream in(path);
+  if (!in) fail("impossible d'ouvrir " + path);
+  std::stringstream ss;
+  ss << in.rdbuf();
+  return from_string(ss.str());
+}
 
 void ExperimentSpec::validate() const {
   if (schema != "slako/experiment/v1") fail("schéma inconnu : " + schema);

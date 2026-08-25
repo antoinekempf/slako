@@ -1,0 +1,47 @@
+schema: slako/experiment/v1
+name: v0_dg_diffusion_spmv
+
+description: >
+  Débit SpMV CSR vs BSR sur des discrétisations DG de l'équation de diffusion
+  neutronique, en fonction de la taille de bloc et de l'algorithme spmv.
+
+matrices:
+  - id: small_q1
+    source: matrix_market
+    params:
+      path: data/small_q1.mtx
+      rhs: data/small_q1_rhs.mtx
+    tags:
+      physics: neutron_diffusion
+      discretization: DG-Q1
+      origin: diffusion-dg
+
+kernels: [spmv]
+
+axes:
+  format:         [csr, bsr]
+  block_size:     [1, 4, 8]
+  spmv_algorithm: [default, native, tpl]
+  arith:          [fp64]
+  reorder:        [natural]
+
+constraints:
+  - when:    {format: csr}
+    require: {block_size: 1}
+
+measure:
+  warmup: 20
+  repetitions: 100
+  min_time_s: 0.5
+  timeout_s: 120
+  statistic: median
+  flush_cache: true
+
+verify:
+  enabled: true
+  reference: {format: csr, block_size: 1, spmv_algorithm: default,
+              arith: fp64, reorder: natural}
+  rel_2norm_tol: 1.0e-12
+
+output:
+  dir: results

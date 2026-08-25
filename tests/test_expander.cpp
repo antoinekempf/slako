@@ -34,6 +34,20 @@ int main() {
   try { typo.validate(); } catch (...) { threw = true; }
   assert(threw);
 
+  const auto parsed = slako::ExperimentSpec::from_string(R"(
+schema: slako/experiment/v1
+name: p
+matrices: [{id: m, source: matrix_market, params: {path: a.mtx}}]
+kernels: [spmv]
+axes: {format: [csr, bsr], block_size: [1, 4]}
+constraints: [{when: {format: csr}, require: {block_size: 1}}]
+verify: {enabled: true, reference: {format: csr, block_size: 1}}
+)");
+  parsed.validate();
+  assert(slako::expand(parsed).size() == 3);
+  // 4 non quoté dans le YAML doit donner la chaîne "4".
+  assert(parsed.axes.at("block_size")[1] == "4");
+
   std::cout << "expander: ok\n";
   return 0;
 }

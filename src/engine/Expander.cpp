@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: BSD-3-Clause
+#include <slako/engine/Expander.hpp>
+
+#include <algorithm>
+#include <cstdint>
+#include <sstream>
+
+namespace slako {
+namespace {
+
+bool satisfies(const std::map<std::string, std::string>& cfg,
+               const ExperimentSpec::Constraint& c) {
+  for (const auto& kv : c.when) {
+    auto it = cfg.find(kv.first);
+    if (it == cfg.end() || it->second != kv.second) return true;
+  }
+  for (const auto& kv : c.require) {
+    auto it = cfg.find(kv.first);
+    if (it == cfg.end() || it->second != kv.second) return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+std::string RunSpec::describe() const {
+  std::ostringstream os;
+  os << matrix_id << " / " << kernel;
+  for (const auto& kv : config) os << ' ' << kv.first << '=' << kv.second;
+  return os.str();
+}
+
+std::string RunSpec::run_id(const std::string& experiment) const {
+  std::ostringstream os;
+  os << experiment << '|' << matrix_id << '|' << kernel;
+  for (const auto& kv : config) os << '|' << kv.first << '=' << kv.second;
+  const std::string s = os.str();
+
+  std::uint64_t h = 1469598103934665603ull;
+  for (unsigned char c : s) { h ^= c; h *= 1099511628211ull; }
+
+  std::ostringstream hex;
+  hex << std::hex << h;
+  return hex.str();
+}
+
+std::vector<RunSpec> expand(const ExperimentSpec& spec) {
+  std::vector<std::map<std::string, std::string>> configs{{}};
+  for (const auto& axis : spec.axes) {
+    std::vector<std::map<std::string, std::string>> next;
+    next.reserve(configs.size() * axis.second.size());
+    for (const auto& base : configs)
+      for (const auto& value : axis.second) {
+        auto c = base;
+        c[axis.first] = value;
+        next.push_back(std::move(c));
+      }
+    configs.swap(next);
+  }
+
+  configs.erase(std::remove_if(configs.begin(), configs.end(),
+                               [&](const std::map<std::string, std::string>& c) {
+                                 for (const auto& con : spec.constraints)
+                                   if (!satisfies(c, con)) return true;
+                                 return false;
+                               }),
+                configs.end());
+
+  std::vector<RunSpec> out;
+  out.reserve(spec.matrices.size() * spec.kernels.size() * configs.size());
+  for (const auto& m : spec.matrices)
+    for (const auto& k : spec.kernels)
+      for (const auto& c : configs) out.push_back(RunSpec{m.id, k, c});
+  return out;
+}
+
+std::map<std::string, int> reference_indices(const ExperimentSpec& spec,
+                                             const std::vector<RunSpec>& sweep) {
+  std::map<std::string, int> refs;
+  for (const auto& m : spec.matrices) refs[m.id] = -1;
+
+  for (std::size_t i = 0; i < sweep.size(); ++i) {
+    bool match = true;
+    for (const auto& kv : spec.verify.reference) {
+      auto it = sweep[i].config.find(kv.first);
+      if (it == sweep[i].config.end() || it->second != kv.second) { match = false; break; }
+    }
+    if (match && refs[sweep[i].matrix_id] < 0) refs[sweep[i].matrix_id] = static_cast<int>(i);
+  }
+  return refs;
+}
+
+}  // namespace slako

@@ -11,7 +11,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 add_library(slako
-  src/core/Types.cpp)
+  src/core/Types.cpp
+  src/engine/Expander.cpp
+  src/engine/ExperimentSpec.cpp)
 
 target_include_directories(slako PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

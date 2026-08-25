@@ -53,23 +53,34 @@ unset(CMAKE_POLICY_VERSION_MINIMUM)
 find_package(Kokkos 5.2 REQUIRED)
 find_package(KokkosKernels 5.2 REQUIRED)
 
-# --- Source provenance ----------------------------------------------------
-# The SHA is captured at CONFIGURE time, not at build time: it goes stale after
-# a few commits without reconfiguring. Acceptable for now, but worth knowing
-# before citing a result -- hence the -dirty suffix, which at least avoids
-# attributing a measurement to a commit that does not produce it.
-execute_process(COMMAND git rev-parse --short HEAD
-  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-  OUTPUT_VARIABLE SLAKO_GIT_SHA
-  OUTPUT_STRIP_TRAILING_WHITESPACE
-  ERROR_QUIET)
-execute_process(COMMAND git diff --quiet
-  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-  RESULT_VARIABLE SLAKO_GIT_DIRTY)
-if(NOT SLAKO_GIT_DIRTY EQUAL 0)
-  set(SLAKO_GIT_SHA "${SLAKO_GIT_SHA}-dirty")
-endif()
-message(STATUS "slako: git ${SLAKO_GIT_SHA}")
+# --- Vendored dependencies ------------------------------------------------
+# Release tarballs rather than git clones: a clone pulls the full history for a
+# handful of source files -- nlohmann/json took twelve minutes to configure on
+# first use. Tarballs are small, hash-verified, and cached by CMake.
+#
+# Set FETCHCONTENT_BASE_DIR to a shared path to avoid re-downloading on every
+# fresh build directory or new machine.
+include(FetchContent)
+
+FetchContent_Declare(yaml-cpp
+  URL https://github.com/jbeder/yaml-cpp/archive/refs/tags/0.8.0.tar.gz
+  URL_HASH SHA256=fbe74bbdcee21d656715688706da3c8becfd946d92cd44705cc6098bb23b3a16)
+set(YAML_CPP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(YAML_CPP_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(YAML_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(nlohmann_json
+  URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+  URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d)
+set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
+
+# yaml-cpp 0.8.0 declares cmake_minimum_required(VERSION 3.4), which CMake >= 4
+# refuses. Set only while configuring the dependencies, then cleared: left in
+# place it would also apply to SLAKO, silently disabling its modern policies.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+FetchContent_MakeAvailable(yaml-cpp)
+FetchContent_MakeAvailable(nlohmann_json)
+unset(CMAKE_POLICY_VERSION_MINIMUM)
 
 # --- Library --------------------------------------------------------------
 # SHARED, not static: matrix sources and kernels self-register through static

@@ -1,4 +1,26 @@
-| id | origine | discrétisation | lignes | nnz | DDL/cellule 
-|---|---|---|---|---|---|
-| `small_q1` | diffusion-dg | DG-Q1 3D | 8000 | 409600 | 8 |
-| `medium_q1` | diffusion-dg | DG-Q1 3D | 262144 | 14286848 | 8 |
+# Test operators
+
+Matrices are **not** committed: they are large and machine-independent only in
+principle. This directory holds the manifest below, plus at most tiny fixtures
+used by the unit tests.
+
+Each entry records where an operator came from and what it discretizes, because
+a benchmark result is only interpretable if the operator is. In particular,
+DOF-per-cell determines which `block_size` values are physically meaningful:
+for DG-Q1 in 3D a cell contributes (p+1)^3 = 8 DOFs, so block_size=8 makes one
+block correspond to exactly one cell, and every divisor of 8 leaves the fill
+ratio at 1.0.
+
+| id | origin | discretization | mesh | rows | nnz | DOF/cell | regime |
+|---|---|---|---|---|---|---|---|
+| `small_q1` | diffusion-dg | DG-Q1 3D | 10x10x10 | 8 000 | 409 600 | 8 | fits in LLC |
+| `medium_q1` | diffusion-dg | DG-Q1 3D | 32x32x32 | 262 144 | 14 286 848 | 8 | exceeds LLC |
+
+`small_q1` is kept deliberately: two matrices identical in structure, one in
+cache and one not, measured on the same machine and written to the same result
+file, is a measurement of the cache/memory regime itself. Its bandwidth figures
+exceed what the hardware can deliver and are not meant to be read as memory
+throughput -- compare `working_set_bytes` against `llc_bytes` in any record.
+
+To add an operator: export it as MatrixMarket (`coordinate real general`), add
+a row here, and reference it from an experiment YAML.

@@ -1,10 +1,17 @@
+# SLAKO V0: SpMV on DG neutron-diffusion operators.
+#
+# One axis moved at a time, same matrix, same machine. This is the experiment
+# whose output is meant to be attachable to a Kokkos or Trilinos issue.
 schema: slako/experiment/v1
 name: v0_dg_diffusion_spmv
 
 description: >
-  Débit SpMV CSR vs BSR sur des discrétisations DG de l'équation de diffusion
-  neutronique, en fonction de la taille de bloc et de l'algorithme spmv.
+  CSR vs BSR SpMV throughput on DG discretizations of the neutron diffusion
+  equation, across block size and KokkosKernels spmv algorithm.
 
+# Two matrices identical in structure, one fitting in LLC and one not: the pair
+# measures the cache/memory regime itself, which is the context most published
+# SpMV numbers omit. See data/README.md.
 matrices:
   - id: small_q1
     source: matrix_market
@@ -21,15 +28,23 @@ matrices:
 kernels: [spmv]
 
 axes:
-  format:         [csr, bsr]
-  block_size:     [1, 2, 4, 8]
+  format: [csr, bsr]
+  # 8 DOFs per cell (Q1, (p+1)^3) and full cell-to-cell blocks: the fill ratio
+  # is 1.0 for every divisor of 8. This axis therefore varies block size alone,
+  # at constant fill -- one variable moves.
+  block_size: [1, 2, 4, 8]
   spmv_algorithm: [default, fast_setup, native, native_merge_path]
-  arith:          [fp64]
-  reorder:        [natural]
+  # Frozen to a single value in V0. The axis exists so that adding "rcm" or
+  # "fp32" later does not change the record schema, and result files archived
+  # today stay joinable with later ones.
+  arith: [fp64]
+  reorder: [natural]
 
 constraints:
   - when:    {format: csr}
     require: {block_size: 1}
+  # KokkosKernels rejects merge-path for BsrMatrix. A library constraint, not a
+  # framework one: pruned rather than hit four times at runtime.
   - when:    {spmv_algorithm: native_merge_path}
     require: {format: csr}
 
@@ -39,6 +54,10 @@ measure:
   min_time_s: 0.5
   timeout_s: 120
   statistic: median
+  # The cache regime is controlled by matrix size, not by a software flush: on
+  # x86 the flush could not be shown to evict anything without external
+  # instrumentation, and it perturbed timings in an unexplained direction.
+  # See docs/ARCHITECTURE.md before re-enabling.
   flush_cache: false
 
 verify:

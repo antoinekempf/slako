@@ -32,13 +32,23 @@ Kokkos::View<char*, Kokkos::DefaultExecutionSpace>& flush_buffer() {
   return buf;
 }
 
+
+// Le flush lit et réduit plutôt qu'il n'écrit : sur x86 les écritures dans un
+// buffer jamais relu peuvent être compilées en stores non temporels, qui
+// contournent le cache sans l'évincer -- le buffer serait parcouru sans rien
+// purger. Une réduction dont le résultat est consommé ne peut pas être
+// éliminée, et force le remplissage du cache par des lignes inutiles.
 void flush_cache() {
   auto& buf = flush_buffer();
-  Kokkos::parallel_for(
+  double sink = 0;
+  Kokkos::parallel_reduce(
       "slako::flush_cache",
       Kokkos::RangePolicy<Kokkos::DefaultExecutionSpace>(0, buf.extent(0)),
-      KOKKOS_LAMBDA(const int i) { buf(i) = static_cast<char>(i & 0xFF); });
+      KOKKOS_LAMBDA(const int i, double& acc) { acc += static_cast<double>(buf(i)); },
+      sink);
   Kokkos::fence();
+  static volatile double keep;
+  keep = sink;
 }
 
 template <class E>

@@ -39,7 +39,7 @@ measure:
   min_time_s: 0.5
   timeout_s: 120
   statistic: median
-  flush_cache: true
+  flush_cache: false
 
 verify:
   enabled: true

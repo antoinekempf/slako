@@ -1,0 +1,10 @@
+build/
+_deps/
+compile_commands.json
+results/
+*.jsonl
+data/*.mtx
+.cache/
+.vscode/
+.idea/
+__pycache__/

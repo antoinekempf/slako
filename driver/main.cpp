@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: BSD-3-Clause
 //
-// slako_engine -- pilote d'expériences.
+// slako_engine -- experiment driver.
 //
-//   slako_engine env                                 provenance de l'environnement
-//   slako_engine validate experiments/v0_spmv.yaml   vérifie le fichier
-//   slako_engine expand   experiments/v0_spmv.yaml   affiche le sweep, n'alloue rien
-//   slako_engine run      experiments/v0_spmv.yaml   mesure, écrit le JSONL
+//   slako_engine env                                 environment provenance
+//   slako_engine validate experiments/v0_spmv.yaml   check the file
+//   slako_engine expand   experiments/v0_spmv.yaml   print the sweep, allocate nothing
+//   slako_engine run      experiments/v0_spmv.yaml   measure, write the JSONL
 //
-// `expand` existe pour qu'un sweep puisse être inspecté avant d'être soumis
-// sur une machine partagée : il imprime exactement les points qui tourneront.
+// `expand` exists so a sweep can be inspected before it is queued on a shared
+// machine: it prints exactly the points that will run, in order.
 
 #include <filesystem>
 #include <iostream>
@@ -37,9 +37,9 @@ int main(int argc, char** argv) {
   int rc = 2;
 
   try {
-    // env ne lit aucun YAML : c'est le moyen de vérifier l'environnement avant
-    // de soumettre un sweep, et de coller la provenance dans une issue sans
-    // avoir à lancer de mesure. Traité avant tout parsing, donc.
+    // env reads no YAML: it is how you check the execution environment before
+    // submitting a sweep, and how you paste the provenance into an issue
+    // without running a measurement. Handled before any parsing.
     if (cmd == "env") {
       slako::print_provenance(std::cout, slako::Provenance::capture());
       rc = 0;
@@ -51,7 +51,7 @@ int main(int argc, char** argv) {
       const auto sweep = slako::expand(spec);
 
       if (cmd == "validate") {
-        std::cout << spec.name << " : ok, " << sweep.size() << " points\n";
+        std::cout << spec.name << ": ok, " << sweep.size() << " points\n";
         rc = 0;
       } else if (cmd == "expand") {
         for (const auto& rs : sweep)
@@ -60,7 +60,7 @@ int main(int argc, char** argv) {
       } else if (cmd == "run") {
         std::filesystem::create_directories(spec.output_dir);
         const std::string out = spec.output_dir + "/" + spec.name + ".jsonl";
-        std::cerr << "[slako] " << spec.name << " : " << sweep.size() << " points -> "
+        std::cerr << "[slako] " << spec.name << ": " << sweep.size() << " points -> "
                   << out << '\n';
 
         auto jsonl = slako::make_jsonl_reporter(out);
@@ -74,18 +74,18 @@ int main(int argc, char** argv) {
         console->finish();
         rc = 0;
       } else {
-        std::cerr << "commande inconnue : " << cmd << '\n';
+        std::cerr << "unknown command: " << cmd << '\n';
         rc = usage();
       }
     }
   } catch (const std::exception& e) {
-    std::cerr << "slako: erreur : " << e.what() << '\n';
+    std::cerr << "slako: error: " << e.what() << '\n';
     rc = 1;
   }
 
-  // Un seul point de sortie : tout ce qui détient une View doit mourir avant
-  // que le ScopeGuard ne finalise Kokkos, y compris sur le chemin d'exception.
-  // Un `return` prématuré dans une branche contournerait ce nettoyage.
+  // A single exit point: everything holding a View must die before the
+  // ScopeGuard finalizes Kokkos, including on the exception path. An early
+  // `return` in one branch would bypass this cleanup.
   slako::clear_matrix_cache();
   slako::clear_flush_buffer();
   return rc;

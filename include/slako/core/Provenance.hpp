@@ -6,20 +6,20 @@
 
 namespace slako {
 
-// Tout ce qu'il faut à quelqu'un d'autre pour reproduire un enregistrement.
-// C'est la différence entre « un chiffre posté dans une issue » et « un chiffre
-// sur lequel un développeur Kokkos peut agir ».
+// Everything someone else needs to reproduce a record. This is the difference
+// between "a number posted in an issue" and "a number a Kokkos developer can
+// act on".
 //
-// Capturée une fois par processus et intégrée à CHAQUE ligne de sortie, pas en
-// en-tête : un fichier de résultats doit survivre à un `cat` avec celui d'une
-// autre machine.
+// Captured once per process and embedded in EVERY output line, not in a
+// header: a result file must survive being cat'd together with one from
+// another machine.
 struct Provenance {
   std::string slako_version, git_sha, build_type;
   std::string cxx_compiler, cxx_flags;
   std::string kokkos_version, kokkos_kernels_version;
   std::string exec_space, cpu_model, hostname, timestamp_utc;
-  int concurrency = 0;   // threads vus par Kokkos
-  double llc_bytes = 0;  // 0 si indéterminable
+  int concurrency = 0;   // threads as seen by Kokkos
+  double llc_bytes = 0;  // 0 when undeterminable
   double flush_bytes = 0;
 
   static const Provenance& capture();

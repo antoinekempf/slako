@@ -9,9 +9,9 @@
 
 namespace slako {
 
-// Taille du buffer de vidage : 4x le LLC détecté. Une constante en dur
-// suffirait sur cette machine mais pas sur les puces à très gros cache, et un
-// flush plus petit que le LLC donne l'illusion d'avoir purgé.
+// Flush buffer size: 4x the detected LLC. A hard-coded constant would do on
+// this machine but not on very large-cache parts, and a flush smaller than the
+// LLC gives the illusion of having purged.
 std::size_t flush_buffer_bytes() {
   const long llc = sysconf(_SC_LEVEL3_CACHE_SIZE);
   return (llc > 0) ? static_cast<std::size_t>(llc) * 4 : (256u << 20);
@@ -19,24 +19,24 @@ std::size_t flush_buffer_bytes() {
 
 namespace {
 
-// Vide le dernier niveau de cache entre les répétitions. Sans ça, une matrice
-// qui tient dans le LLC affiche une bande passante qu'aucune application ne
-// verra jamais, et tout l'intérêt de l'exercice -- fournir un chiffre auquel
-// un développeur de bibliothèque peut se fier -- disparaît.
+// Evicts the last level cache between repetitions. Disabled by default: on a
+// Xeon Gold 6226R this left SpMV time *lower* than without it, and no variant
+// could be shown to evict anything without external instrumentation. See
+// docs/ARCHITECTURE.md -- do not re-enable without a perf stat validation
+// showing an actual change in LLC miss rate.
 //
-// Le buffer est un static local : il doit être libéré avant Kokkos::finalize,
-// d'où clear_flush_buffer() appelé par le driver.
+// The buffer is a function-local static, so it must be released before
+// Kokkos::finalize -- hence clear_flush_buffer(), called by the driver.
 Kokkos::View<char*, Kokkos::DefaultExecutionSpace>& flush_buffer() {
   static Kokkos::View<char*, Kokkos::DefaultExecutionSpace> buf("slako::flush",
                                                                 flush_buffer_bytes());
   return buf;
 }
 
-// Le flush lit et réduit plutôt qu'il n'écrit : sur x86 les écritures dans un
-// buffer jamais relu peuvent être compilées en stores non temporels, qui
-// contournent le cache sans l'évincer -- le buffer serait parcouru sans rien
-// purger. Une réduction dont le résultat est consommé ne peut pas être
-// éliminée, et force le remplissage du cache par des lignes inutiles.
+// Reads and reduces rather than writing: on x86, writes into a buffer that is
+// never read back can be compiled to non-temporal stores, which bypass the
+// cache without evicting it. A reduction whose result is consumed cannot be
+// eliminated.
 void flush_cache() {
   auto& buf = flush_buffer();
   double sink = 0;
@@ -56,8 +56,8 @@ E parse_axis(const std::map<std::string, std::string>& cfg, const char* key, E f
   if (it == cfg.end()) return fallback;
   E out;
   if (!from_string(it->second, out))
-    throw std::runtime_error(std::string("slako: valeur inattendue pour '") + key +
-                             "' : " + it->second);
+    throw std::runtime_error(std::string("slako: unexpected value for '") + key +
+                             "': " + it->second);
   return out;
 }
 
@@ -69,7 +69,7 @@ RunContext build_context(const ExperimentSpec& spec, const RunSpec& rs) {
   const ExperimentSpec::MatrixEntry* entry = nullptr;
   for (const auto& m : spec.matrices)
     if (m.id == rs.matrix_id) entry = &m;
-  if (!entry) throw std::runtime_error("slako: matrice inconnue : " + rs.matrix_id);
+  if (!entry) throw std::runtime_error("slako: unknown matrix: " + rs.matrix_id);
 
   RunContext ctx;
   ctx.matrix = &load_matrix_cached(entry->id, entry->source, entry->params);
@@ -85,6 +85,8 @@ RunContext build_context(const ExperimentSpec& spec, const RunSpec& rs) {
 
 Runner::Runner(const ExperimentSpec& spec, std::function<void(const RunRecord&)> sink)
     : spec_(spec), sink_(std::move(sink)) {
+  // Progress goes to stderr so stdout stays machine-readable when the console
+  // reporter is piped.
   on_begin = [](std::size_t i, std::size_t n, const RunSpec& rs) {
     std::cerr << "[slako] " << (i + 1) << '/' << n << "  " << rs.describe() << std::endl;
   };
@@ -102,6 +104,9 @@ RunRecord Runner::execute_one(const RunSpec& rs, const result_view_t& reference)
     const RunContext ctx = build_context(spec_, rs);
     auto kernel = KernelRegistry::instance().create(rs.kernel);
 
+    // Setup is untimed by contract, but measured and reported: conversion
+    // amortizes over many SpMVs for an iterative solver, and the reader needs
+    // both numbers to apply the amortization model that fits their case.
     Kokkos::Timer timer;
     kernel->setup(ctx);
     Kokkos::fence();
@@ -110,9 +115,9 @@ RunRecord Runner::execute_one(const RunSpec& rs, const result_view_t& reference)
     for (int i = 0; i < spec_.measure.warmup; ++i) kernel->warmup();
     Kokkos::fence();
 
-    // Les deux conditions doivent être remplies : `repetitions` garantit la
-    // validité statistique, `min_time_s` protège contre un noyau si rapide que
-    // la résolution du chronomètre domine. Celle qui contraint, contraint.
+    // Both conditions must be met: `repetitions` guards statistical validity,
+    // `min_time_s` guards against a kernel so fast that timer resolution
+    // dominates. Whichever binds, binds.
     Kokkos::Timer budget;
     int rep = 0;
     while (rep < spec_.measure.repetitions ||
@@ -124,7 +129,7 @@ RunRecord Runner::execute_one(const RunSpec& rs, const result_view_t& reference)
       rec.samples.add(t.seconds());
       ++rep;
       if (budget.seconds() > spec_.measure.timeout_s) {
-        rec.notes["truncated"] = "timeout après " + std::to_string(rep) + " répétitions";
+        rec.notes["truncated"] = "timeout after " + std::to_string(rep) + " repetitions";
         break;
       }
     }
@@ -139,6 +144,8 @@ RunRecord Runner::execute_one(const RunSpec& rs, const result_view_t& reference)
     }
     rec.ok = true;
   } catch (const std::exception& e) {
+    // A single unsupported (format, algorithm) pair must not lose an hour of
+    // queue time. Record it and carry on.
     rec.ok = false;
     rec.error = e.what();
   }
@@ -152,8 +159,7 @@ void Runner::run(const std::vector<RunSpec>& sweep) {
   result_view_t reference;
 
   for (std::size_t i = 0; i < sweep.size(); ++i) {
-    // L'ordre matrice-majeur garantit que la référence n'est construite
-    // qu'une fois par matrice.
+    // Matrix-major ordering means the reference is built once per matrix.
     if (sweep[i].matrix_id != current_matrix) {
       current_matrix = sweep[i].matrix_id;
       reference = result_view_t();
@@ -164,8 +170,8 @@ void Runner::run(const std::vector<RunSpec>& sweep) {
         ref_kernel->setup(ctx);
         ref_kernel->run();
         Kokkos::fence();
-        // Copie profonde : le noyau de référence meurt à la fin du bloc, sa
-        // vue serait libérée avec lui.
+        // Deep copy: the reference kernel dies at the end of this block and
+        // its view would be released with it.
         reference =
             result_view_t(Kokkos::view_alloc("slako::ref", Kokkos::WithoutInitializing),
                           ref_kernel->result().size());
@@ -174,6 +180,7 @@ void Runner::run(const std::vector<RunSpec>& sweep) {
     }
 
     if (on_begin) on_begin(i, sweep.size(), sweep[i]);
+    // Streamed immediately: a job killed mid-sweep keeps every completed point.
     sink_(execute_one(sweep[i], reference));
   }
 }

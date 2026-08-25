@@ -84,9 +84,6 @@ nlohmann::json to_json(const RunRecord& r, const std::string& statistic) {
                {"bytes_min", r.cost.bytes_min},
                {"bytes_max", r.cost.bytes_max}};
 
-  // Les échantillons bruts sont conservés, pas seulement le résumé : c'est le
-  // seul moyen pour un lecteur de recalculer une autre statistique, ou de voir
-  // qu'un run était bruité.
   j["timing"] = {{"statistic", statistic},
                  {"repetitions", r.samples.n()},
                  {"setup_time_s", r.setup_time_s},
@@ -113,8 +110,6 @@ class JsonlReporter final : public Reporter {
   }
   void write(const RunRecord& r) override {
     out_ << to_json(r, "median").dump() << '\n';
-    // Vidé à chaque enregistrement : un job tué en cours de sweep conserve
-    // tout ce qui est déjà mesuré.
     out_.flush();
   }
 

@@ -10,27 +10,28 @@
 
 namespace slako {
 
-// Exécute un sweep étendu. Pour chaque point :
+// Executes an expanded sweep. Per point:
 //
-//   1. résolution  registre du noyau, matrice depuis le cache
-//   2. setup       non chronométré par contrat, mesuré, reporté
-//   3. warmup      measure.warmup invocations, jetées
-//   4. mesure      répéter jusqu'à satisfaire repetitions ET min_time_s ;
-//                  fence après chaque invocation ; un échantillon par répétition
-//   5. vérif       contre le point de référence de cette matrice
-//   6. émission    un RunRecord, transmis immédiatement
+//   1. resolve  kernel from the registry, matrix from the cache
+//   2. setup    untimed by contract, measured, reported
+//   3. warmup   measure.warmup invocations, discarded
+//   4. measure  repeat until BOTH repetitions and min_time_s are satisfied;
+//               fence after each invocation; one sample per repetition
+//   5. verify   against this matrix's reference point
+//   6. emit     one RunRecord, streamed out immediately
 //
-// Les enregistrements sont transmis au fil de l'eau plutôt qu'accumulés : un
-// sweep tué par une limite de temps laisse tout ce qui est déjà terminé. Un
-// point qui lève est capté, enregistré avec ok=false et son message, et le
-// sweep continue -- une combinaison non supportée ne doit pas coûter une heure
-// de file d'attente.
+// Records are streamed rather than accumulated: a sweep killed by a scheduler
+// wall clock still leaves every completed point on disk. A point that throws
+// is caught, recorded with ok=false and its message, and the sweep continues
+// -- one unsupported combination must not lose an hour of queue time.
 class Runner {
  public:
   Runner(const ExperimentSpec&, std::function<void(const RunRecord&)> sink);
 
   void run(const std::vector<RunSpec>&);
 
+  // Invoked before each point. The default writes one line to stderr so stdout
+  // stays machine-readable when the console reporter is piped.
   std::function<void(std::size_t idx, std::size_t total, const RunSpec&)> on_begin;
 
  private:
@@ -40,18 +41,19 @@ class Runner {
   std::function<void(const RunRecord&)> sink_;
 };
 
-// Traduit un RunSpec (chaînes) en RunContext (enums). Isolé du runner pour
-// être testable, et parce que c'est ici que les valeurs YAML deviennent des
-// types -- avec un message clair si une valeur n'a pas de correspondance.
+// Translates a RunSpec (strings) into a RunContext (enums). Kept out of the
+// runner so it is testable, and because this is where YAML values become
+// types -- with a clear message when a value has no mapping.
 RunContext build_context(const ExperimentSpec&, const RunSpec&);
 
-// Libère le buffer de vidage de cache. À appeler avant Kokkos::finalize, comme
-// clear_matrix_cache : c'est un static détenant une View, donc détruit trop
-// tard s'il est laissé au nettoyage de fin de processus.
+// Releases the cache-flush buffer. Must be called before Kokkos::finalize,
+// like clear_matrix_cache: it is a static holding a View, hence destroyed too
+// late if left to process-exit cleanup.
 void clear_flush_buffer();
 
-// Taille du buffer de vidage de cache, reportée dans la provenance : un flush
-// plus petit que le LLC donne l'illusion d'avoir purgé.
+// Size of the cache-flush buffer, reported in the provenance: a flush smaller
+// than the LLC gives the illusion of having purged. Note that the flush itself
+// is disabled by default -- see docs/ARCHITECTURE.md.
 std::size_t flush_buffer_bytes();
 
 }  // namespace slako

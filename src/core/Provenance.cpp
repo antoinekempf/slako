@@ -53,8 +53,6 @@ const Provenance& Provenance::capture() {
     x.cpu_model = read_cpu_model();
     x.hostname = host();
     x.timestamp_utc = utc_now();
-    // Le LLC conditionne l'interprétation de chaque GB/s : sans lui, on ne
-    // peut pas dire si une mesure décrit le cache ou la mémoire.
     x.llc_bytes = static_cast<double>(sysconf(_SC_LEVEL3_CACHE_SIZE));
     x.flush_bytes = static_cast<double>(flush_buffer_bytes());
     return x;

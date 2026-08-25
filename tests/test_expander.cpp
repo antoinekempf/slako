@@ -53,7 +53,6 @@ verify: {enabled: true, reference: {format: csr, block_size: 1}}
 )");
   parsed.validate();
   assert(slako::expand(parsed).size() == 3);
-  // 4 non quoté dans le YAML doit donner la chaîne "4".
   assert(parsed.axes.at("block_size")[1] == "4");
 
   std::cout << "expander: ok\n";

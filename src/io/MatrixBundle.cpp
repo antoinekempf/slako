@@ -20,9 +20,6 @@ void MatrixBundle::compute_stats() {
   nnz_per_row_max = 0;
   profile_bandwidth = 0;
 
-  // Parcours hôte séquentiel : fait une fois par matrice, hors de toute zone
-  // chronométrée. Le paralléliser compliquerait le calcul de la bande profil
-  // pour gagner un temps qui n'apparaît dans aucune mesure.
   for (ordinal_t i = 0; i < rows; ++i) {
     const auto begin = row_map(i);
     const auto end = row_map(i + 1);
@@ -36,7 +33,6 @@ void MatrixBundle::compute_stats() {
   if (rows == 0) nnz_per_row_min = 0;
   nnz_per_row_mean = rows ? static_cast<double>(nnz) / rows : 0.0;
 
-  // Modèle CSR : valeurs + indices colonne + rowmap + écriture y + lecture x.
   working_set_bytes = static_cast<double>(nnz) * (sizeof(scalar_t) + sizeof(ordinal_t)) +
                       static_cast<double>(rows + 1) * sizeof(size_type) +
                       static_cast<double>(rows) * sizeof(scalar_t) +
@@ -55,10 +51,7 @@ std::map<std::string, double> MatrixBundle::stats_map() const {
 }
 
 namespace {
-// Le cache doit être vidable AVANT Kokkos::finalize() : il détient des
-// Kokkos::View, et une View détruite après finalize fait avorter le
-// programme. Un static local à load_matrix_cached serait détruit à la sortie
-// du processus, donc trop tard -- d'où cet accesseur explicite.
+
 std::map<std::string, MatrixBundle>& cache() {
   static std::map<std::string, MatrixBundle> c;
   return c;

@@ -23,11 +23,11 @@ Operator Operator::build(const MatrixBundle& m, Format f, int block_size) {
 
   if (f == Format::Csr) {
     if (block_size != 1)
-      throw std::runtime_error("slako: CSR exige block_size=1 (reçu " +
+      throw std::runtime_error("slako: CSR requires block_size=1 (got " +
                                std::to_string(block_size) + ")");
-    // Copie hôte -> device. La CrsMatrix device se construit à partir des vues
-    // hôte ; deep_copy explicite pour que le transfert soit dans la zone
-    // chronométrée du setup et non caché dans un constructeur.
+    // Host to device copy. The device CrsMatrix is built from the host views;
+    // deep_copy is explicit so the transfer sits in the timed setup phase
+    // rather than hidden inside a constructor.
     typename crs_t::row_map_type::non_const_type rowmap(
         Kokkos::view_alloc("rowmap", Kokkos::WithoutInitializing),
         m.A.graph.row_map.extent(0));
@@ -45,23 +45,23 @@ Operator Operator::build(const MatrixBundle& m, Format f, int block_size) {
     op.stored_values_ = static_cast<double>(m.nnz);
     op.fill_ratio_ = 1.0;
   } else {
-    // BsrMatrix impose que la dimension de bloc divise le nombre de lignes.
-    // Vérifié ici plutôt que laissé échouer au fond de KokkosKernels, où le
-    // message ne dirait rien de la configuration fautive.
+    // BsrMatrix requires the block dimension to divide the row count. Checked
+    // here rather than left to fail deep inside KokkosKernels, where the
+    // message would say nothing about the offending configuration.
     if (block_size <= 0 || m.rows % block_size != 0)
       throw std::runtime_error("slako: block_size=" + std::to_string(block_size) +
-                               " ne divise pas le nombre de lignes (" +
+                               " does not divide the row count (" +
                                std::to_string(m.rows) + ")");
 
-    // On passe par un CSR device intermédiaire : la conversion BSR de
-    // KokkosKernels part d'une CrsMatrix. Le coût de ce détour est compté
-    // dans conversion_time_s, donc visible plutôt que dissimulé.
+    // Goes through an intermediate device CSR: the KokkosKernels BSR
+    // conversion starts from a CrsMatrix. The cost of that detour is counted
+    // in conversion_time_s, so it is visible rather than concealed.
     Operator tmp = build(m, Format::Csr, 1);
     op.bsr_ = bsr_t(tmp.csr_, block_size);
 
-    // Valeurs réellement stockées = blocs * b^2, zéros structurels compris.
-    // C'est ce qui traverse le bus, indépendamment du fait que certains
-    // éléments soient nuls.
+    // BsrMatrix::nnz() counts BLOCKS, not stored scalars. Traffic is computed
+    // on scalars -- blocks * b^2, structural zeros included -- since that is
+    // what crosses the bus regardless of which entries happen to be zero.
     const double b = static_cast<double>(block_size);
     op.stored_values_ = static_cast<double>(op.bsr_.nnz()) * b * b;
     op.fill_ratio_ = m.nnz ? op.stored_values_ / static_cast<double>(m.nnz) : 1.0;
@@ -81,28 +81,29 @@ Cost Operator::spmv_cost(const MatrixBundle& m) const {
   const double so = sizeof(size_type);
 
   Cost c;
-  // Travail UTILE, identique pour CSR et BSR sur la même matrice : un run BSR
-  // qui remplit ses blocs de zéros structurels est donc pénalisé, jamais
-  // crédité d'opérations sur des zéros.
+  // USEFUL work, identical for CSR and BSR on the same matrix: a BSR run that
+  // pads its blocks with structural zeros is therefore penalised, never
+  // credited for arithmetic on zeros.
   c.flops = 2.0 * nnz_useful;
 
   if (format_ == Format::Csr) {
-    // Trafic compulsoire : valeurs + indices colonne + rowmap + écriture y
-    // + lecture de x une seule fois (réutilisation parfaite).
+    // Compulsory traffic: values + column indices + rowmap + writing y + one
+    // full read of x (perfect reuse).
     c.bytes_min = stored_values_ * (sv + si) + (rows + 1) * so + rows * sv + cols * sv;
-    // Pire cas : une lecture de x par non-zéro, aucune réutilisation.
+    // Worst case: one read of x per nonzero, no reuse at all.
     c.bytes_max = stored_values_ * (sv + si + sv) + (rows + 1) * so + rows * sv;
   } else {
     const double b = static_cast<double>(block_size_);
     const double blocks = stored_values_ / (b * b);
     const double block_rows = rows / b;
-    // BSR : un indice colonne et une entrée de rowmap par BLOC, pas par
-    // non-zéro. C'est précisément l'économie de métadonnées que le format
-    // apporte, et elle doit apparaître dans le modèle sous peine de rendre la
-    // comparaison de bande passante inexploitable.
+    // BSR: one column index and one rowmap entry per BLOCK, not per nonzero.
+    // That is precisely the metadata saving the format brings, and it must
+    // appear in the model or the bandwidth comparison becomes meaningless.
     c.bytes_min =
         stored_values_ * sv + blocks * si + (block_rows + 1) * so + rows * sv + cols * sv;
-    // Pire cas : x rechargé par bloc, soit b valeurs par bloc.
+    // Worst case: x reloaded per block, i.e. b values per block. Note that
+    // this bound converges toward bytes_min as b grows, because a wide block
+    // mechanically reuses x -- that is the expected behaviour, not a bug.
     c.bytes_max = stored_values_ * sv + blocks * si + (block_rows + 1) * so + rows * sv +
                   blocks * b * sv;
   }

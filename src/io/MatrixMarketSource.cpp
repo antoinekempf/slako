@@ -7,12 +7,12 @@
 namespace slako {
 namespace {
 
-// Le lecteur vit dans KokkosSparse::Impl : ce n'est pas une API publique et
-// elle peut changer d'une version à l'autre. On l'utilise quand même plutôt
-// que de réécrire un parseur MatrixMarket, mais l'appel est confiné à ce
-// seul fichier pour qu'une rupture ne touche qu'un point du projet.
+// The reader lives in KokkosSparse::Impl: not a public API, and it may change
+// between versions. It is still worth using rather than reimplementing a
+// MatrixMarket parser, but the call is confined to this single file so a
+// breakage touches one point of the project.
 //
-// Vérifié contre KokkosKernels 5.2.1 :
+// Checked against KokkosKernels 5.2.1:
 //   template <typename crsMat_t>
 //   crsMat_t KokkosSparse::Impl::read_kokkos_crst_matrix(const char* filename);
 class MatrixMarketSource final : public MatrixSource {
@@ -21,20 +21,20 @@ class MatrixMarketSource final : public MatrixSource {
                     const std::map<std::string, std::string>& params) override {
     auto it = params.find("path");
     if (it == params.end())
-      throw std::runtime_error("slako: matrice '" + id + "' : paramètre 'path' manquant");
+      throw std::runtime_error("slako: matrix '" + id + "': missing 'path' parameter");
 
     MatrixBundle b;
     b.id = id;
-    // Lu directement en HostSpace : la vérité de référence reste sur l'hôte et
-    // le transfert device est facturé à Operator::build, pas au chargement.
+    // Read straight into HostSpace: the reference truth stays on the host and
+    // the device transfer is charged to Operator::build, not to loading.
     b.A = KokkosSparse::Impl::read_kokkos_crst_matrix<MatrixBundle::host_crs_t>(
         it->second.c_str());
 
     if (b.A.numRows() != b.A.numCols())
-      throw std::runtime_error("slako: matrice '" + id + "' non carrée (" +
+      throw std::runtime_error("slako: matrix '" + id + "' is not square (" +
                                std::to_string(b.A.numRows()) + "x" +
                                std::to_string(b.A.numCols()) +
-                               ") : SpMV et BSR supposent un opérateur carré");
+                               "): SpMV and BSR assume a square operator");
     return b;
   }
 };

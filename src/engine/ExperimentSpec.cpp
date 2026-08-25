@@ -16,7 +16,7 @@ namespace slako {
 namespace {
 
 [[noreturn]] void fail(const std::string& msg) {
-  throw std::runtime_error("slako: expérience invalide : " + msg);
+  throw std::runtime_error("slako: invalid experiment: " + msg);
 }
 
 std::string join(const std::vector<std::string>& v) {
@@ -37,7 +37,7 @@ bool axis_value_ok(const std::string& axis, const std::string& value) {
 }
 
 std::string scalar(const YAML::Node& n, const std::string& where) {
-  if (!n || !n.IsScalar()) fail("valeur scalaire attendue en " + where);
+  if (!n || !n.IsScalar()) fail("expected a scalar at " + where);
   return n.as<std::string>();
 }
 
@@ -45,7 +45,7 @@ std::map<std::string, std::string> string_map(const YAML::Node& n,
                                               const std::string& where) {
   std::map<std::string, std::string> m;
   if (!n) return m;
-  if (!n.IsMap()) fail("table attendue en " + where);
+  if (!n.IsMap()) fail("expected a map at " + where);
   for (const auto& kv : n) m[kv.first.as<std::string>()] = scalar(kv.second, where);
   return m;
 }
@@ -57,7 +57,9 @@ ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
   try {
     root = YAML::Load(text);
   } catch (const YAML::Exception& e) {
-    fail(std::string("YAML mal formé : ") + e.what());
+    // yaml-cpp reports line and column; propagate its message verbatim rather
+    // than replacing it with a generic one.
+    fail(std::string("malformed YAML: ") + e.what());
   }
 
   ExperimentSpec s;
@@ -76,9 +78,13 @@ ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
 
   for (const auto& k : root["kernels"]) s.kernels.push_back(k.as<std::string>());
 
+  // Axis values are read as strings, never as integers: the string that goes
+  // into the run_id is then exactly the one that comes back out in the record,
+  // without which a result becomes unreplayable. Intended corollary:
+  // `block_size: [4]` and `["4"]` are equivalent on the YAML side.
   for (const auto& axis : root["axes"]) {
     const auto name = axis.first.as<std::string>();
-    if (!axis.second.IsSequence()) fail("l'axe '" + name + "' doit être une liste");
+    if (!axis.second.IsSequence()) fail("axis '" + name + "' must be a list");
     for (const auto& v : axis.second) s.axes[name].push_back(scalar(v, "axes." + name));
   }
 
@@ -87,7 +93,7 @@ ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
     con.when = string_map(c["when"], "constraints[].when");
     con.require = string_map(c["require"], "constraints[].require");
     if (con.when.empty() || con.require.empty())
-      fail("une contrainte exige à la fois 'when' et 'require'");
+      fail("a constraint requires both 'when' and 'require'");
     s.constraints.push_back(std::move(con));
   }
 
@@ -114,54 +120,60 @@ ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
 
 ExperimentSpec ExperimentSpec::from_file(const std::string& path) {
   std::ifstream in(path);
-  if (!in) fail("impossible d'ouvrir " + path);
+  if (!in) fail("cannot open " + path);
   std::stringstream ss;
   ss << in.rdbuf();
   return from_string(ss.str());
 }
 
 void ExperimentSpec::validate() const {
-  if (schema != "slako/experiment/v1") fail("schéma inconnu : " + schema);
-  if (name.empty()) fail("champ 'name' vide");
-  if (matrices.empty()) fail("aucune matrice");
-  if (kernels.empty()) fail("aucun noyau");
+  if (schema != "slako/experiment/v1") fail("unknown schema: " + schema);
+  if (name.empty()) fail("empty 'name' field");
+  if (matrices.empty()) fail("no matrices");
+  if (kernels.empty()) fail("no kernels");
 
   std::set<std::string> seen;
   for (const auto& m : matrices) {
-    if (m.id.empty()) fail("une matrice sans 'id'");
-    if (!seen.insert(m.id).second) fail("identifiant de matrice dupliqué : " + m.id);
-    if (m.source.empty()) fail("matrice '" + m.id + "' sans 'source'");
+    if (m.id.empty()) fail("a matrix entry has no 'id'");
+    // Duplicate ids would break the runner's matrix-major grouping and the
+    // construction of the reference point.
+    if (!seen.insert(m.id).second) fail("duplicate matrix id: " + m.id);
+    if (m.source.empty()) fail("matrix '" + m.id + "' has no 'source'");
   }
 
+  // An axis missing from this table is a typo, not an extension: accepting it
+  // silently would produce a truncated sweep that nobody notices.
   static const std::set<std::string> known_axes{"format", "block_size", "arith",
                                                 "reorder", "spmv_algorithm"};
   for (const auto& axis : axes) {
     if (!known_axes.count(axis.first))
-      fail("axe inconnu '" + axis.first +
-           "' (connus : format, block_size, arith, "
-           "reorder, spmv_algorithm)");
-    if (axis.second.empty()) fail("axe '" + axis.first + "' sans valeur");
+      fail("unknown axis '" + axis.first +
+           "' (known: format, block_size, arith, reorder, spmv_algorithm)");
+    if (axis.second.empty()) fail("axis '" + axis.first + "' has no values");
     for (const auto& v : axis.second)
       if (!axis_value_ok(axis.first, v)) {
         const auto acc = accepted_values(axis.first);
-        fail("valeur '" + v + "' invalide pour l'axe '" + axis.first + "'" +
-             (acc.empty() ? "" : " (acceptées : " + join(acc) + ")"));
+        fail("invalid value '" + v + "' for axis '" + axis.first + "'" +
+             (acc.empty() ? "" : " (accepted: " + join(acc) + ")"));
       }
   }
 
-  if (measure.repetitions <= 0) fail("measure.repetitions doit être > 0");
-  if (measure.warmup < 0) fail("measure.warmup doit être >= 0");
+  if (measure.repetitions <= 0) fail("measure.repetitions must be > 0");
+  if (measure.warmup < 0) fail("measure.warmup must be >= 0");
   if (measure.statistic != "median" && measure.statistic != "min")
-    fail("measure.statistic doit valoir 'median' ou 'min'");
+    fail("measure.statistic must be 'median' or 'min'");
 
   if (!verify.enabled) return;
-  if (verify.reference.empty()) fail("verify.enabled sans verify.reference");
+  if (verify.reference.empty()) fail("verify.enabled without verify.reference");
 
+  // The reference must survive both the cartesian product and the constraints.
+  // Checked here, before a single matrix is read: otherwise the whole sweep
+  // runs unverified and only finds out at the end.
   const auto refs = reference_indices(*this, expand(*this));
   for (const auto& kv : refs)
     if (kv.second < 0)
-      fail("la configuration de référence n'appartient pas au sweep pour la matrice '" +
-           kv.first + "' (élaguée par une contrainte, ou valeur absente d'un axe)");
+      fail("the reference configuration is not part of the sweep for matrix '" +
+           kv.first + "' (pruned by a constraint, or a value is missing from an axis)");
 }
 
 }  // namespace slako

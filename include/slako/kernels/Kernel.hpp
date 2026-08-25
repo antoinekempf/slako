@@ -13,7 +13,7 @@
 
 namespace slako {
 
-// Point du sweep entièrement résolu : ce que le runner passe à un noyau.
+// A fully resolved sweep point: what the runner hands a kernel.
 struct RunContext {
   const MatrixBundle* matrix = nullptr;
   Format format = Format::Csr;
@@ -22,8 +22,8 @@ struct RunContext {
   Reorder reorder = Reorder::Natural;
   SpmvAlgo algo = SpmvAlgo::Default;
 
-  // Fixée et reportée dans l'enregistrement : un benchmark dont le vecteur
-  // d'entrée change d'une exécution à l'autre n'est pas un benchmark.
+  // Fixed and reported in the record: a benchmark whose input vector changes
+  // between runs is not a benchmark.
   std::uint64_t seed = 20260825;
 
   std::map<std::string, std::string> options;
@@ -31,22 +31,24 @@ struct RunContext {
 
 using result_view_t = Kokkos::View<scalar_t*, Kokkos::DefaultExecutionSpace>;
 
-// La seule interface qu'un contributeur implémente.
+// The single interface a contributor implements.
 //
-// Contrat, et raison d'être de chaque méthode séparément :
-//   setup()   non chronométré par contrat, mais mesuré et reporté. Conversion,
-//             création du handle, allocation, premier accès. Une fois par
+// The contract, and why each method exists separately:
+//   setup()   untimed by contract, but measured and reported. Conversion,
+//             handle creation, allocation, first touch. Once per
 //             configuration.
-//   warmup()  vaut run() par défaut. À redéfinir seulement si le premier appel
-//             doit être exclu pour une autre raison (sonde d'autotuner, JIT).
-//   run()     exactement une invocation. Aucun fence à l'intérieur : c'est le
-//             runner qui fence, pour que ce coût soit compté à l'identique
-//             pour tous les noyaux.
-//   cost()    flops et octets analytiques, pour que les débits dérivés soient
-//             calculés une seule fois par le framework et non ad hoc.
-//   result()  sortie device, utilisée par le runner pour construire la
-//             référence et comparer. Vide si le noyau n'a pas de sortie
-//             vectorielle.
+//   warmup()  defaults to run(). Override only if the first call must be
+//             excluded for some other reason (autotuner probe, JIT).
+//   run()     exactly one invocation. No fence inside: the runner fences, so
+//             that cost is accounted identically for every kernel.
+//   cost()    analytic flops and bytes, so derived rates are computed once by
+//             the framework rather than ad hoc per kernel.
+//   result()  device output, used by the runner to build the reference and to
+//             compare against it. Empty if the kernel has no vector output.
+//
+// Anything holding a Kokkos::View in a static or a singleton must be released
+// before Kokkos::finalize(); a View destroyed after finalize aborts the
+// program. See clear_matrix_cache() and clear_flush_buffer().
 class Kernel {
  public:
   virtual ~Kernel() = default;
@@ -58,14 +60,16 @@ class Kernel {
   virtual Cost cost() const = 0;
   virtual result_view_t result() const { return {}; }
 
+  // Merged into the record: algorithm actually selected, conversion time,
+  // fill ratio, seed, and anything else specific to the kernel.
   virtual std::map<std::string, std::string> metadata() const { return {}; }
 };
 
 using KernelRegistry = Registry<Kernel>;
 
-// Écart relatif en norme 2, calculé sur device avec KokkosBlas. Aucune copie
-// hôte : la vérification reste assez peu coûteuse pour tourner sur chaque
-// point plutôt que d'être désactivée « pour la performance ».
+// Relative 2-norm difference, computed on device with KokkosBlas. No host
+// copy: verification stays cheap enough to run on every point rather than
+// being switched off "for performance".
 Verification compare(const result_view_t& got, const result_view_t& reference);
 
 }  // namespace slako

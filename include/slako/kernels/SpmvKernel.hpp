@@ -9,12 +9,11 @@
 
 namespace slako {
 
-// y <- A*x, implémentation de référence du contrat Kernel.
+// y <- A*x, the reference implementation of the Kernel contract.
 //
-// Noter à quel point il y a peu de code ici : KokkosSparse::spmv dispatche sur
-// le type de matrice, donc les chemins CSR et BSR partagent un seul corps. Le
-// travail du framework est le protocole de mesure autour de l'appel, pas
-// l'appel lui-même.
+// Note how little code there is here: KokkosSparse::spmv dispatches on the
+// matrix type, so the CSR and BSR paths share a single body. The framework's
+// job is the measurement protocol around the call, not the call itself.
 class SpmvKernel final : public Kernel {
  public:
   using exec_space = Kokkos::DefaultExecutionSpace;
@@ -34,11 +33,10 @@ class SpmvKernel final : public Kernel {
   vec_t x_, y_;
   Cost cost_;
 
-  // Les handles mettent en cache le setup TPL et portent le choix
-  // d'algorithme. Ils sont construits dans setup() : en créer un dans run()
-  // placerait la construction du handle dans la zone chronométrée -- bug de
-  // benchmark classique et très trompeur. Un handle par type de matrice,
-  // leurs paramètres template différant.
+  // Handles cache the TPL setup and carry the algorithm choice. They are built
+  // in setup(): creating one in run() would put handle construction inside the
+  // timed region -- a classic and very misleading benchmark bug. One handle
+  // per matrix type, since their template parameters differ.
   std::unique_ptr<KokkosSparse::SPMVHandle<exec_space, Operator::crs_t, vec_t, vec_t>>
       h_csr_;
   std::unique_ptr<KokkosSparse::SPMVHandle<exec_space, Operator::bsr_t, vec_t, vec_t>>

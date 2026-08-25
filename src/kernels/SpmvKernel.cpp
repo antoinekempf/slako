@@ -6,6 +6,14 @@
 namespace slako {
 namespace {
 
+// Upstream semantics, worth keeping in mind when reading results:
+//   SPMV_DEFAULT            best overall performance for repeated handle use
+//   SPMV_FAST_SETUP         optimizes the non-reuse case; SLAKO reuses the
+//                           handle across repetitions, so this algorithm is
+//                           measured outside its intended use case
+//   SPMV_NATIVE             KokkosKernels implementation even if a TPL exists
+//   SPMV_NATIVE_MERGE_PATH  merge-path variant, aimed at irregular nnz/row;
+//                           rejected by KokkosKernels for BsrMatrix
 KokkosSparse::SPMVAlgorithm to_kk_algo(SpmvAlgo a) {
   switch (a) {
     case SpmvAlgo::FastSetup:
@@ -28,9 +36,9 @@ void SpmvKernel::setup(const RunContext& ctx) {
   x_ = vec_t(Kokkos::view_alloc("slako::x", Kokkos::WithoutInitializing), op_.num_cols());
   y_ = vec_t(Kokkos::view_alloc("slako::y", Kokkos::WithoutInitializing), op_.num_rows());
 
-  // x aléatoire, jamais constant : un vecteur constant supprime toute
-  // compensation d'erreur et rendrait flatteuse toute comparaison de précision
-  // réduite ajoutée plus tard. Graine fixe, reportée dans l'enregistrement.
+  // Random x, never constant: a constant vector removes all cancellation and
+  // would flatter any reduced-precision comparison added later. Fixed seed,
+  // reported in the record.
   Kokkos::Random_XorShift64_Pool<exec_space> pool(ctx.seed);
   Kokkos::fill_random(x_, pool, scalar_t{-1}, scalar_t{1});
   Kokkos::deep_copy(y_, scalar_t{0});
@@ -40,6 +48,9 @@ void SpmvKernel::setup(const RunContext& ctx) {
   using bsr_handle_t =
       KokkosSparse::SPMVHandle<exec_space, Operator::bsr_t, vec_t, vec_t>;
 
+  // Handles are built here, not in run(): creating one inside the timed region
+  // would measure handle construction along with the kernel. Common and very
+  // misleading benchmark bug.
   const auto algo = to_kk_algo(ctx.algo);
   if (ctx.format == Format::Csr)
     h_csr_ = std::make_unique<csr_handle_t>(algo);
@@ -51,12 +62,12 @@ void SpmvKernel::setup(const RunContext& ctx) {
 }
 
 void SpmvKernel::run() {
-  // beta = 0 et non 1 : avec beta = 1 le résultat croît au fil des
-  // répétitions et finit par déborder ou dénormaliser, ce qui change le temps
-  // mesuré sans prévenir.
+  // beta = 0 rather than 1: with beta = 1 the result grows across repetitions
+  // and eventually overflows or denormalises, silently changing the measured
+  // time.
   //
-  // Le handle est passé par pointeur (surcharge de KokkosSparse_spmv.hpp) :
-  // .get() sur l'unique_ptr, pas de déréférencement.
+  // The handle is passed by pointer (see the overload in
+  // KokkosSparse_spmv.hpp): .get() on the unique_ptr, no dereference.
   if (ctx_.format == Format::Csr)
     KokkosSparse::spmv(h_csr_.get(), "N", scalar_t{1}, op_.csr(), x_, scalar_t{0}, y_);
   else

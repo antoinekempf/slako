@@ -9,10 +9,12 @@
 
 int main(int argc, char** argv) {
   Kokkos::ScopeGuard guard(argc, argv);
+  // Inner scope: the Operators hold Views and must die before the ScopeGuard
+  // finalizes Kokkos.
   {
-    // Matrice bloc-diagonale 8x8 : deux blocs 4x4 pleins. Structure choisie
-    // pour que le remplissage soit exactement 1.0 en block_size=4 et que la
-    // vérification du modèle de coût soit exacte, pas approximative.
+    // An 8x8 block-diagonal matrix: two full 4x4 blocks. Structure chosen so
+    // that the fill ratio is exactly 1.0 at block_size=4 and the cost-model
+    // check is exact rather than approximate.
     const char* path = "tiny_blocks.mtx";
     {
       std::ofstream f(path);
@@ -32,16 +34,18 @@ int main(int argc, char** argv) {
 
     const auto bsr = slako::Operator::build(m, slako::Format::Bsr, 4);
     assert(bsr.num_rows() == 8);
-    // 2 blocs 4x4 pleins = 32 valeurs stockées, aucun zéro structurel.
+    // Two full 4x4 blocks = 32 stored values, no structural zeros. This also
+    // guards the fact that BsrMatrix::nnz() counts blocks, not scalars: if
+    // Operator::build stops multiplying by b^2, this assertion fires.
     assert(std::abs(bsr.fill_ratio() - 1.0) < 1e-12);
 
-    // Les flops utiles ne dépendent pas du format : c'est ce qui rend
-    // GFLOP/s comparable entre CSR et BSR.
+    // Useful flops do not depend on the format: that is what makes GFLOP/s
+    // comparable between CSR and BSR.
     assert(csr.spmv_cost(m).flops == bsr.spmv_cost(m).flops);
-    // BSR stocke moins de métadonnées : un indice par bloc, pas par non-zéro.
+    // BSR stores less metadata: one index per block, not per nonzero.
     assert(bsr.spmv_cost(m).bytes_min < csr.spmv_cost(m).bytes_min);
 
-    // block_size ne divisant pas le nombre de lignes : doit échouer clairement.
+    // A block_size that does not divide the row count must fail clearly.
     bool threw = false;
     try {
       slako::Operator::build(m, slako::Format::Bsr, 3);
@@ -50,9 +54,8 @@ int main(int argc, char** argv) {
     }
     assert(threw);
 
-    // Invariant du modèle : le pire cas ne peut pas être sous le meilleur cas.
-    // Si cette assertion tombe pour un block_size, le modèle est mal posé --
-    // pas la mesure.
+    // Model invariant: the worst case cannot sit below the best case. If this
+    // fires for some block_size, the model is ill-posed -- not the measurement.
     for (int bs : {1, 2, 4}) {
       const auto o = slako::Operator::build(m, slako::Format::Bsr, bs);
       const auto c = o.spmv_cost(m);

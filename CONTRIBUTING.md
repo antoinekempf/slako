@@ -29,7 +29,7 @@ inspires confidence.
 ## Formatting
 
 ```bash
-cmake --build build --target format
+cmake --build build --target slako-format
 ```
 
 Uses clang-format **22.1.8** (`pip install --user clang-format==22.1.8`).

@@ -8,6 +8,7 @@
 
 int main(int argc, char** argv) {
   Kokkos::ScopeGuard guard(argc, argv);
+  // Inner scope: the kernels hold Views and must die before finalize.
   {
     const char* path = "tiny_blocks_spmv.mtx";
     {
@@ -27,8 +28,8 @@ int main(int argc, char** argv) {
     ref->run();
     Kokkos::fence();
 
-    // BSR avec la même graine doit donner le même y : c'est exactement la
-    // propriété sur laquelle repose la vérification de tout le sweep.
+    // BSR with the same seed must produce the same y: this is exactly the
+    // property the whole sweep's verification relies on.
     slako::RunContext bsr_ctx = ref_ctx;
     bsr_ctx.format = slako::Format::Bsr;
     bsr_ctx.block_size = 4;
@@ -40,7 +41,7 @@ int main(int argc, char** argv) {
     const auto v = slako::compare(bsr->result(), ref->result());
     assert(v.performed && v.rel_2norm < 1e-12);
 
-    // Les flops utiles ne dépendent pas du format.
+    // Useful flops do not depend on the format.
     assert(ref->cost().flops == bsr->cost().flops);
   }
   slako::clear_matrix_cache();

@@ -9,8 +9,8 @@
 int main(int argc, char** argv) {
   Kokkos::ScopeGuard guard(argc, argv);
 
-  // Matrice tridiagonale 4x4 écrite à la volée : le test ne dépend d'aucun
-  // fichier de données, donc il tourne sur n'importe quelle machine.
+  // A 4x4 tridiagonal matrix written on the fly: the test depends on no data
+  // file, so it runs on any machine.
   const char* path = "tiny_tridiag.mtx";
   {
     std::ofstream f(path);
@@ -25,13 +25,14 @@ int main(int argc, char** argv) {
   const auto& b = slako::load_matrix_cached("tiny", "matrix_market", {{"path", path}});
   assert(b.rows == 4 && b.cols == 4 && b.nnz == 10);
   assert(b.nnz_per_row_max == 3 && b.nnz_per_row_min == 2);
-  assert(b.profile_bandwidth == 1);  // tridiagonale
+  assert(b.profile_bandwidth == 1);  // tridiagonal
 
-  // Le cache doit renvoyer la même instance, pas une relecture.
+  // The cache must return the same instance, not re-read the file.
   const auto& again =
       slako::load_matrix_cached("tiny", "matrix_market", {{"path", path}});
   assert(&b == &again);
 
+  // Before the ScopeGuard finalizes Kokkos: the cache holds Views.
   slako::clear_matrix_cache();
 
   std::cout << "matrix: ok\n";

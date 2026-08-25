@@ -27,7 +27,7 @@ class Registry {
   std::unique_ptr<Base> create(const std::string& key, Args... args) const {
     auto it = entries_.find(key);
     if (it == entries_.end())
-      throw std::runtime_error("slako: '" + key + "' non enregistré. " + available());
+      throw std::runtime_error("slako: '" + key + "' non saved. " + available());
     return it->second.creator(args...);
   }
 
@@ -40,7 +40,7 @@ class Registry {
   }
 
   std::string available() const {
-    std::string s = "Disponibles : ";
+    std::string s = "Available : ";
     for (const auto& e : entries_) s += e.first + " (" + e.second.description + ") ";
     return s;
   }

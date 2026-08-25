@@ -11,6 +11,13 @@
 
 namespace slako {
 
+// Host-side fp64 CSR ground truth for one test problem, loaded once and reused
+// across every configuration of the sweep. Re-reading a large MatrixMarket
+// file once per point is the classic way to turn a 3-minute benchmark into a
+// 2-hour one, and it also leaks I/O noise into setup timings.
+//
+// The device transfer does not happen here: it belongs to Operator::build and
+// must be counted in setup_time_s.
 struct MatrixBundle {
   using host_crs_t =
       KokkosSparse::CrsMatrix<scalar_t, ordinal_t, Kokkos::HostSpace, void, size_type>;
@@ -26,21 +33,21 @@ struct MatrixBundle {
   double nnz_per_row_mean = 0.0;
   ordinal_t nnz_per_row_min = 0, nnz_per_row_max = 0;
 
-  // Max |i - j| sur les non-zéros. Caractérise la localité avant qu'aucun
-  // réordonnancement n'existe, pour que le jour où RCM arrive la comparaison
-  // avant/après soit déjà disponible sur les runs archivés aujourd'hui.
+  // Max |i - j| over the nonzeros. Characterises locality before any
+  // reordering exists, so that when RCM lands the before/after comparison is
+  // already available on runs archived today.
   ordinal_t profile_bandwidth = 0;
 
-  // Octets touchés par un parcours CSR complet. Comparé à la taille du LLC :
-  // si l'ensemble de travail tient en cache, les GB/s décrivent le cache et
-  // pas le système mémoire, et le lecteur doit pouvoir le voir.
+  // Bytes touched by one full CSR sweep of the operator. Compared against the
+  // LLC size: if the working set fits in cache, the reported GB/s describe the
+  // cache and not the memory system, and the reader has to be able to see it.
   double working_set_bytes = 0.0;
 
   void compute_stats();
   std::map<std::string, double> stats_map() const;
 };
 
-// Transforme une strophe YAML de matrice en MatrixBundle.
+// Turns a YAML matrix stanza into a MatrixBundle.
 class MatrixSource {
  public:
   virtual ~MatrixSource() = default;
@@ -50,11 +57,15 @@ class MatrixSource {
 
 using MatrixSourceRegistry = Registry<MatrixSource>;
 
-// Cache à l'échelle du processus, clé = source + paramètres. Une matrice
-// utilisée par 12 points du sweep est lue une seule fois.
+// Process-wide cache keyed by source + params. A matrix used by 12 points of a
+// sweep is read from disk once.
 const MatrixBundle& load_matrix_cached(const std::string& id, const std::string& source,
                                        const std::map<std::string, std::string>& params);
 
+// Must be called before Kokkos::finalize(): the cache holds Kokkos::Views, and
+// a View destroyed after finalize aborts the program. A function-local static
+// would be destroyed at process exit, which is too late -- hence the explicit
+// accessor.
 void clear_matrix_cache();
 
 }  // namespace slako

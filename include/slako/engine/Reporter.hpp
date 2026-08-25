@@ -7,17 +7,17 @@
 
 namespace slako {
 
-// Métriques dérivées, calculées en un seul endroit pour que tous les
-// consommateurs du jeu de données s'accordent sur ce que « GB/s » veut dire :
+// Derived metrics, computed in exactly one place so that every consumer of the
+// dataset agrees on what "GB/s" means:
 //
-//   time_s   = statistique(échantillons)      médiane par défaut
-//   gflops   = cost.flops   / time / 1e9      flops utiles, comparable entre formats
-//   gbps_min = cost.bytes_min / time / 1e9    réutilisation parfaite de x
-//   gbps_max = cost.bytes_max / time / 1e9    aucune réutilisation de x
-//   rel_mad  = mad / médiane                  stabilité, pas une barre d'erreur
+//   time_s   = statistic(samples)             median by default
+//   gflops   = cost.flops   / time / 1e9      useful flops, comparable across formats
+//   gbps_min = cost.bytes_min / time / 1e9    perfect reuse of x
+//   gbps_max = cost.bytes_max / time / 1e9    no reuse of x
+//   rel_mad  = mad / median                   stability, not an error bar
 //
-// Les deux bornes de bande passante sont toujours émises. N'en publier qu'une
-// invite à choisir après coup celle qui flatte.
+// Both bandwidth bounds are always emitted. Publishing only one invites
+// picking the flattering one after the fact.
 struct DerivedMetrics {
   double time_s = 0, gflops = 0, gbps_min = 0, gbps_max = 0, rel_mad = 0;
   static DerivedMetrics from(const RunRecord&, const std::string& statistic);
@@ -30,11 +30,12 @@ class Reporter {
   virtual void finish() {}
 };
 
+// Human-readable table. Convenient but lossy; never the archived artifact.
 std::unique_ptr<Reporter> make_console_reporter(std::ostream&);
 
-// JSON Lines est l'artefact archivé de référence : un enregistrement complet
-// par ligne, provenance incluse, ajout en fin de fichier, concaténable entre
-// machines avec cat, lisible par pandas en un appel.
+// JSON Lines is the canonical archived artifact: one self-contained record per
+// line, provenance included, append-only, concatenable across machines with
+// cat, loadable by pandas in one call.
 std::unique_ptr<Reporter> make_jsonl_reporter(const std::string& path);
 
 }  // namespace slako

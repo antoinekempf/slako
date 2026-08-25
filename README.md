@@ -1,4 +1,4 @@
-# SLAKO — Sparse Linear Algebra Kernel Optimization
+# SLAKO -- Sparse Linear Algebra Kernel Optimization
 
 A reproducible benchmark platform for sparse linear algebra kernels, built on
 [Kokkos](https://github.com/kokkos/kokkos) and
@@ -6,7 +6,7 @@ A reproducible benchmark platform for sparse linear algebra kernels, built on
 
 SLAKO answers one question well: **for a given sparse operator, what does
 changing the storage format, the block size, the arithmetic or the kernel
-algorithm actually cost on this machine?** — and produces an answer someone
+algorithm actually cost on this machine?** -- and produces an answer someone
 else can reproduce, join with their own, and act on.
 
 The driving test case is the discontinuous-Galerkin neutron diffusion operator
@@ -29,8 +29,8 @@ format, so results archived today stay joinable with results produced next year.
 
 ## Requirements
 
-- CMake ≥ 3.23, a C++20 compiler (Kokkos 5.x requires C++20)
-- Kokkos and KokkosKernels ≥ 5.2, **installed externally** — see below
+- CMake >= 3.23 and a C++20 compiler (Kokkos 5.x requires C++20)
+- Kokkos and KokkosKernels >= 5.2, **installed externally**
 
 yaml-cpp and nlohmann/json are fetched at configure time; they are
 implementation details of the parser and the reporter and never appear in a
@@ -44,9 +44,9 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo \
 cmake --build build -j
 ctest --test-dir build
 
-./build/slako_engine env                                  # environment provenance
-./build/slako_engine expand experiments/v0_spmv.yaml      # inspect the sweep
-./build/slako_engine run    experiments/v0_spmv.yaml      # measure
+./build/slako_engine env                               # environment provenance
+./build/slako_engine expand experiments/v0_spmv.yaml   # inspect the sweep
+./build/slako_engine run    experiments/v0_spmv.yaml   # measure
 ```
 
 Output is JSON Lines under `results/`, plus a table on stdout.
@@ -58,3 +58,87 @@ speedup(df, baseline={"cfg.format": "csr"})
 ```
 
 ## How the engine works
+
+```text
+YAML -> ExperimentSpec -> [RunSpec] -> Runner -> [RunRecord] -> JSONL
+        (parse)           (cartesian   (one per   (one per
+                           product,     resolved   measured
+                           constrained) point)     point)
+```
+
+Per point, in order:
+
+1. **resolve** -- kernel from the registry, matrix from a process-wide cache
+2. **setup** -- conversion, handle creation, allocation; untimed by contract
+   but measured and reported as `setup_time_s`
+3. **warmup** -- `measure.warmup` invocations, discarded
+4. **measure** -- repeat until *both* `repetitions` and `min_time_s` are met;
+   fence after each invocation; **one sample per repetition**, never a total
+   divided by N
+5. **verify** -- relative 2-norm against this matrix's reference point, on
+   device
+6. **emit** -- one self-contained record, flushed immediately
+
+A point that throws is recorded with `ok: false` and its message; the sweep
+continues. Records are streamed, so a job killed by a scheduler wall clock
+keeps everything completed so far.
+
+## Measurement conventions
+
+These are the choices that make cross-format numbers mean something. They are
+applied in exactly one place (`DerivedMetrics`) so every consumer agrees.
+
+**FLOPs count useful work**: `2 * nnz_useful`, identical for CSR and BSR on the
+same matrix. A BSR run padding blocks with structural zeros is therefore
+penalised rather than credited for arithmetic on zeros.
+
+**Bytes count real traffic**: padded block values for BSR, stored values for
+CSR, and one column index per *block* rather than per nonzero. Every record
+carries `fill_ratio = stored_values / nnz_useful`.
+
+**Two bandwidth bounds are always emitted**: `gbps_min` assumes perfect reuse
+of `x`, `gbps_max` assumes none. The truth is between them; publishing one
+invites choosing the flattering one afterwards.
+
+**Median and MAD**, not mean and standard deviation -- one preempted repetition
+would dominate the latter, and on a shared machine there is always one. Raw
+per-repetition samples are kept in the record so a reader can re-derive a
+different statistic.
+
+**`x` is random from a fixed seed**, and the seed is in the record. A constant
+`x` makes every reduced-precision scheme look better than it is, because
+cancellation never happens.
+
+**Cache regime is controlled by matrix size, not by a software flush.** A
+flush-based approach was implemented and could not be shown to evict anything
+on x86 without external instrumentation, so it is off by default. Every record
+carries `working_set_bytes` and `llc_bytes`: compare them to know whether a
+measurement describes the cache or the memory system. A matrix that fits in
+LLC reports a bandwidth no application will ever see.
+
+## Dependency policy
+
+- **found in the environment** -- anything that influences a measurement
+  (Kokkos, KokkosKernels). A result must name the exact version it came from so
+  a developer can reproduce it against their own branch. Pinning Kokkos as a
+  submodule would freeze precisely the variable this framework exists to vary.
+- **fetched at build time** -- anything that does not influence a measurement
+  and clones quickly (yaml-cpp, nlohmann/json).
+
+## Extending
+
+- **a kernel** -- implement `Kernel` (5 methods), add one `SLAKO_REGISTER`
+  line. No central switch to edit, so two contributors never touch the same
+  line.
+- **a matrix source** -- implement `MatrixSource`, register it.
+- **an axis value** -- add the enum value and its string mapping in
+  `core/Types.cpp`, list it in the YAML. Existing records remain valid.
+
+## Status
+
+Working single-node SpMV benchmark with verified CSR and BSR paths. Known
+limitations are listed in `docs/ARCHITECTURE.md`.
+
+## License
+
+BSD-3-Clause, matching the Kokkos ecosystem.

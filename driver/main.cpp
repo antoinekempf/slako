@@ -60,8 +60,8 @@ int main(int argc, char** argv) {
       } else if (cmd == "run") {
         std::filesystem::create_directories(spec.output_dir);
         const std::string out = spec.output_dir + "/" + spec.name + ".jsonl";
-        std::cerr << "[slako] " << spec.name << " : " << sweep.size()
-                  << " points -> " << out << '\n';
+        std::cerr << "[slako] " << spec.name << " : " << sweep.size() << " points -> "
+                  << out << '\n';
 
         auto jsonl = slako::make_jsonl_reporter(out);
         auto console = slako::make_console_reporter(std::cout);

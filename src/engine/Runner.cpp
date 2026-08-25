@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include <slako/engine/Runner.hpp>
 
+#include <unistd.h>
 #include <iostream>
 #include <stdexcept>
-#include <unistd.h>
 
 #include <Kokkos_Core.hpp>
 
@@ -31,7 +31,6 @@ Kokkos::View<char*, Kokkos::DefaultExecutionSpace>& flush_buffer() {
                                                                 flush_buffer_bytes());
   return buf;
 }
-
 
 // Le flush lit et réduit plutôt qu'il n'écrit : sur x86 les écritures dans un
 // buffer jamais relu peuvent être compilées en stores non temporels, qui
@@ -74,10 +73,10 @@ RunContext build_context(const ExperimentSpec& spec, const RunSpec& rs) {
 
   RunContext ctx;
   ctx.matrix = &load_matrix_cached(entry->id, entry->source, entry->params);
-  ctx.format  = parse_axis(rs.config, "format", Format::Csr);
-  ctx.arith   = parse_axis(rs.config, "arith", Arith::Fp64);
+  ctx.format = parse_axis(rs.config, "format", Format::Csr);
+  ctx.arith = parse_axis(rs.config, "arith", Arith::Fp64);
   ctx.reorder = parse_axis(rs.config, "reorder", Reorder::Natural);
-  ctx.algo    = parse_axis(rs.config, "spmv_algorithm", SpmvAlgo::Default);
+  ctx.algo = parse_axis(rs.config, "spmv_algorithm", SpmvAlgo::Default);
 
   auto bs = rs.config.find("block_size");
   ctx.block_size = (bs == rs.config.end()) ? 1 : std::stoi(bs->second);
@@ -116,7 +115,8 @@ RunRecord Runner::execute_one(const RunSpec& rs, const result_view_t& reference)
     // la résolution du chronomètre domine. Celle qui contraint, contraint.
     Kokkos::Timer budget;
     int rep = 0;
-    while (rep < spec_.measure.repetitions || budget.seconds() < spec_.measure.min_time_s) {
+    while (rep < spec_.measure.repetitions ||
+           budget.seconds() < spec_.measure.min_time_s) {
       if (spec_.measure.flush_cache) flush_cache();
       Kokkos::Timer t;
       kernel->run();
@@ -166,9 +166,9 @@ void Runner::run(const std::vector<RunSpec>& sweep) {
         Kokkos::fence();
         // Copie profonde : le noyau de référence meurt à la fin du bloc, sa
         // vue serait libérée avec lui.
-        reference = result_view_t(
-            Kokkos::view_alloc("slako::ref", Kokkos::WithoutInitializing),
-            ref_kernel->result().size());
+        reference =
+            result_view_t(Kokkos::view_alloc("slako::ref", Kokkos::WithoutInitializing),
+                          ref_kernel->result().size());
         Kokkos::deep_copy(reference, ref_kernel->result());
       }
     }

@@ -2,10 +2,10 @@
 #include <slako/engine/ExperimentSpec.hpp>
 
 #include <algorithm>
-#include <set>
-#include <stdexcept>
 #include <fstream>
+#include <set>
 #include <sstream>
+#include <stdexcept>
 
 #include <slako/core/Types.hpp>
 #include <slako/engine/Expander.hpp>
@@ -29,7 +29,8 @@ bool axis_value_ok(const std::string& axis, const std::string& value) {
   if (axis == "block_size") {
     if (value.empty()) return false;
     return std::all_of(value.begin(), value.end(),
-                       [](unsigned char c) { return std::isdigit(c); }) && value != "0";
+                       [](unsigned char c) { return std::isdigit(c); }) &&
+           value != "0";
   }
   const auto accepted = accepted_values(axis);
   return std::find(accepted.begin(), accepted.end(), value) != accepted.end();
@@ -66,10 +67,10 @@ ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
 
   for (const auto& m : root["matrices"]) {
     MatrixEntry e;
-    e.id     = scalar(m["id"], "matrices[].id");
+    e.id = scalar(m["id"], "matrices[].id");
     e.source = scalar(m["source"], "matrices[].source");
     e.params = string_map(m["params"], "matrices[].params");
-    e.tags   = string_map(m["tags"], "matrices[].tags");
+    e.tags = string_map(m["tags"], "matrices[].tags");
     s.matrices.push_back(std::move(e));
   }
 
@@ -83,7 +84,7 @@ ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
 
   for (const auto& c : root["constraints"]) {
     Constraint con;
-    con.when    = string_map(c["when"], "constraints[].when");
+    con.when = string_map(c["when"], "constraints[].when");
     con.require = string_map(c["require"], "constraints[].require");
     if (con.when.empty() || con.require.empty())
       fail("une contrainte exige à la fois 'when' et 'require'");
@@ -91,16 +92,16 @@ ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
   }
 
   if (const auto m = root["measure"]) {
-    if (m["warmup"])      s.measure.warmup      = m["warmup"].as<int>();
+    if (m["warmup"]) s.measure.warmup = m["warmup"].as<int>();
     if (m["repetitions"]) s.measure.repetitions = m["repetitions"].as<int>();
-    if (m["min_time_s"])  s.measure.min_time_s  = m["min_time_s"].as<double>();
-    if (m["timeout_s"])   s.measure.timeout_s   = m["timeout_s"].as<double>();
-    if (m["statistic"])   s.measure.statistic   = scalar(m["statistic"], "measure.statistic");
+    if (m["min_time_s"]) s.measure.min_time_s = m["min_time_s"].as<double>();
+    if (m["timeout_s"]) s.measure.timeout_s = m["timeout_s"].as<double>();
+    if (m["statistic"]) s.measure.statistic = scalar(m["statistic"], "measure.statistic");
     if (m["flush_cache"]) s.measure.flush_cache = m["flush_cache"].as<bool>();
   }
 
   if (const auto v = root["verify"]) {
-    if (v["enabled"])       s.verify.enabled       = v["enabled"].as<bool>();
+    if (v["enabled"]) s.verify.enabled = v["enabled"].as<bool>();
     if (v["rel_2norm_tol"]) s.verify.rel_2norm_tol = v["rel_2norm_tol"].as<double>();
     s.verify.reference = string_map(v["reference"], "verify.reference");
   }
@@ -136,7 +137,8 @@ void ExperimentSpec::validate() const {
                                                 "reorder", "spmv_algorithm"};
   for (const auto& axis : axes) {
     if (!known_axes.count(axis.first))
-      fail("axe inconnu '" + axis.first + "' (connus : format, block_size, arith, "
+      fail("axe inconnu '" + axis.first +
+           "' (connus : format, block_size, arith, "
            "reorder, spmv_algorithm)");
     if (axis.second.empty()) fail("axe '" + axis.first + "' sans valeur");
     for (const auto& v : axis.second)

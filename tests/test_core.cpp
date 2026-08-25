@@ -7,12 +7,15 @@
 #include <slako/core/Samples.hpp>
 
 namespace {
-struct Dummy { virtual ~Dummy() = default; virtual int v() const = 0; };
-struct A final : Dummy { int v() const override { return 1; } };
+struct Dummy {
+  virtual ~Dummy() = default;
+  virtual int v() const = 0;
+};
+struct A final : Dummy {
+  int v() const override { return 1; }
+};
 using DummyRegistry = slako::Registry<Dummy>;
-SLAKO_REGISTER(DummyRegistry, "a", "test", [] {
-  return std::unique_ptr<Dummy>(new A());
-})
+SLAKO_REGISTER(DummyRegistry, "a", "test", [] { return std::unique_ptr<Dummy>(new A()); })
 }  // namespace
 
 int main() {
@@ -24,8 +27,12 @@ int main() {
   assert(DummyRegistry::instance().has("a"));
   assert(DummyRegistry::instance().create("a")->v() == 1);
   bool threw = false;
-  try { DummyRegistry::instance().create("absent"); } catch (...) { threw = true; }
-  assert(threw); 
+  try {
+    DummyRegistry::instance().create("absent");
+  } catch (...) {
+    threw = true;
+  }
+  assert(threw);
 
   std::cout << "core: ok\n";
   return 0;

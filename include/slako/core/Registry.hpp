@@ -14,7 +14,10 @@ class Registry {
  public:
   using creator_t = std::function<std::unique_ptr<Base>(Args...)>;
 
-  static Registry& instance() { static Registry r; return r; }
+  static Registry& instance() {
+    static Registry r;
+    return r;
+  }
 
   bool add(std::string key, std::string description, creator_t c) {
     entries_.emplace(std::move(key), Entry{std::move(description), std::move(c)});
@@ -43,17 +46,19 @@ class Registry {
   }
 
  private:
-  struct Entry { std::string description; creator_t creator; };
+  struct Entry {
+    std::string description;
+    creator_t creator;
+  };
   std::map<std::string, Entry> entries_;
 };
 
-
-} // namespace slako
+}  // namespace slako
 
 #define SLAKO_CONCAT_(a, b) a##b
 #define SLAKO_CONCAT(a, b) SLAKO_CONCAT_(a, b)
-#define SLAKO_REGISTER(REGISTRY_T, KEY, DESC, LAMBDA)  \
-  namespace {                                          \
-  const bool SLAKO_CONCAT(slako_reg_, __LINE__) =      \
-      REGISTRY_T::instance().add(KEY, DESC, LAMBDA);   \
+#define SLAKO_REGISTER(REGISTRY_T, KEY, DESC, LAMBDA)                                   \
+  namespace {                                                                           \
+  const bool SLAKO_CONCAT(slako_reg_, __LINE__) = REGISTRY_T::instance().add(KEY, DESC, \
+                                                                             LAMBDA);   \
   }

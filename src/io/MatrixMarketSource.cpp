@@ -41,8 +41,7 @@ class MatrixMarketSource final : public MatrixSource {
 
 }  // namespace
 
-SLAKO_REGISTER(MatrixSourceRegistry, "matrix_market", "MatrixMarket .mtx / .mm", [] {
-  return std::unique_ptr<MatrixSource>(new MatrixMarketSource());
-})
+SLAKO_REGISTER(MatrixSourceRegistry, "matrix_market", "MatrixMarket .mtx / .mm",
+               [] { return std::unique_ptr<MatrixSource>(new MatrixMarketSource()); })
 
 }  // namespace slako

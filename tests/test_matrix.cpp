@@ -25,13 +25,14 @@ int main(int argc, char** argv) {
   const auto& b = slako::load_matrix_cached("tiny", "matrix_market", {{"path", path}});
   assert(b.rows == 4 && b.cols == 4 && b.nnz == 10);
   assert(b.nnz_per_row_max == 3 && b.nnz_per_row_min == 2);
-  assert(b.profile_bandwidth == 1);   // tridiagonale
+  assert(b.profile_bandwidth == 1);  // tridiagonale
 
   // Le cache doit renvoyer la même instance, pas une relecture.
-  const auto& again = slako::load_matrix_cached("tiny", "matrix_market", {{"path", path}});
+  const auto& again =
+      slako::load_matrix_cached("tiny", "matrix_market", {{"path", path}});
   assert(&b == &again);
 
-  slako::clear_matrix_cache(); 
+  slako::clear_matrix_cache();
 
   std::cout << "matrix: ok\n";
   return 0;

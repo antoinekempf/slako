@@ -18,8 +18,8 @@ struct Provenance {
   std::string cxx_compiler, cxx_flags;
   std::string kokkos_version, kokkos_kernels_version;
   std::string exec_space, cpu_model, hostname, timestamp_utc;
-  int    concurrency = 0;      // threads vus par Kokkos
-  double llc_bytes = 0;        // 0 si indéterminable
+  int concurrency = 0;   // threads vus par Kokkos
+  double llc_bytes = 0;  // 0 si indéterminable
   double flush_bytes = 0;
 
   static const Provenance& capture();

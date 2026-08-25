@@ -37,7 +37,10 @@ std::string RunSpec::run_id(const std::string& experiment) const {
   const std::string s = os.str();
 
   std::uint64_t h = 1469598103934665603ull;
-  for (unsigned char c : s) { h ^= c; h *= 1099511628211ull; }
+  for (unsigned char c : s) {
+    h ^= c;
+    h *= 1099511628211ull;
+  }
 
   std::ostringstream hex;
   hex << std::hex << h;
@@ -83,9 +86,13 @@ std::map<std::string, int> reference_indices(const ExperimentSpec& spec,
     bool match = true;
     for (const auto& kv : spec.verify.reference) {
       auto it = sweep[i].config.find(kv.first);
-      if (it == sweep[i].config.end() || it->second != kv.second) { match = false; break; }
+      if (it == sweep[i].config.end() || it->second != kv.second) {
+        match = false;
+        break;
+      }
     }
-    if (match && refs[sweep[i].matrix_id] < 0) refs[sweep[i].matrix_id] = static_cast<int>(i);
+    if (match && refs[sweep[i].matrix_id] < 0)
+      refs[sweep[i].matrix_id] = static_cast<int>(i);
   }
   return refs;
 }

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include <slako/core/Provenance.hpp>
 
+#include <unistd.h>
 #include <ctime>
 #include <fstream>
 #include <sstream>
-#include <unistd.h>
 
 #include <Kokkos_Core.hpp>
 

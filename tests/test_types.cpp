@@ -9,7 +9,7 @@ int main() {
     assert(slako::from_string(slako::to_string(f), back) && back == f);
   }
   slako::Format f;
-  assert(!slako::from_string("ellpack", f));  
+  assert(!slako::from_string("ellpack", f));
   assert(slako::accepted_values("format").size() == 2);
   std::cout << "types: ok\n";
   return 0;

@@ -9,23 +9,23 @@ namespace slako {
 struct ExperimentSpec {
   struct MatrixEntry {
     std::string id;
-    std::string source;                         
-    std::map<std::string, std::string> params; 
+    std::string source;
+    std::map<std::string, std::string> params;
     std::map<std::string, std::string> tags;
   };
 
   struct Constraint {
-    std::map<std::string, std::string> when;    
+    std::map<std::string, std::string> when;
     std::map<std::string, std::string> require;
   };
 
   struct Measure {
-    int    warmup = 10;
-    int    repetitions = 50;
-    double min_time_s = 0.0;   
+    int warmup = 10;
+    int repetitions = 50;
+    double min_time_s = 0.0;
     double timeout_s = 120.0;
     std::string statistic = "median";
-    bool   flush_cache = true;
+    bool flush_cache = true;
   };
 
   struct VerifySpec {
@@ -44,8 +44,8 @@ struct ExperimentSpec {
   std::map<std::string, std::vector<std::string>> axes;
 
   std::vector<Constraint> constraints;
-  Measure     measure;
-  VerifySpec  verify;
+  Measure measure;
+  VerifySpec verify;
   std::string output_dir = "results";
 
   static ExperimentSpec from_file(const std::string& path);
@@ -54,4 +54,4 @@ struct ExperimentSpec {
   void validate() const;
 };
 
-} // namespace slako
+}  // namespace slako

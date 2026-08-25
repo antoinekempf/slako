@@ -20,18 +20,26 @@ int main() {
 
   const auto refs = slako::reference_indices(spec, sweep);
   assert(refs.at("m1") >= 0);
-  spec.validate(); 
+  spec.validate();
 
   auto bad = spec;
   bad.verify.reference = {{"format", "csr"}, {"block_size", "4"}};
   bool threw = false;
-  try { bad.validate(); } catch (...) { threw = true; }
+  try {
+    bad.validate();
+  } catch (...) {
+    threw = true;
+  }
   assert(threw);
 
   auto typo = spec;
   typo.axes["fromat"] = {"csr"};
   threw = false;
-  try { typo.validate(); } catch (...) { threw = true; }
+  try {
+    typo.validate();
+  } catch (...) {
+    threw = true;
+  }
   assert(threw);
 
   const auto parsed = slako::ExperimentSpec::from_string(R"(

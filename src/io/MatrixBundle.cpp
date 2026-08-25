@@ -2,16 +2,16 @@
 #include <slako/io/MatrixBundle.hpp>
 
 #include <algorithm>
-#include <sstream>
-#include <limits>
 #include <cstdlib>
+#include <limits>
+#include <sstream>
 
 namespace slako {
 
 void MatrixBundle::compute_stats() {
   rows = A.numRows();
   cols = A.numCols();
-  nnz  = static_cast<size_type>(A.nnz());
+  nnz = static_cast<size_type>(A.nnz());
 
   const auto row_map = A.graph.row_map;
   const auto entries = A.graph.entries;
@@ -30,8 +30,8 @@ void MatrixBundle::compute_stats() {
     nnz_per_row_min = std::min(nnz_per_row_min, count);
     nnz_per_row_max = std::max(nnz_per_row_max, count);
     for (auto k = begin; k < end; ++k)
-      profile_bandwidth = std::max(profile_bandwidth,
-                                   static_cast<ordinal_t>(std::abs(i - entries(k))));
+      profile_bandwidth =
+          std::max(profile_bandwidth, static_cast<ordinal_t>(std::abs(i - entries(k))));
   }
   if (rows == 0) nnz_per_row_min = 0;
   nnz_per_row_mean = rows ? static_cast<double>(nnz) / rows : 0.0;
@@ -63,10 +63,9 @@ std::map<std::string, MatrixBundle>& cache() {
   static std::map<std::string, MatrixBundle> c;
   return c;
 }
-} 
+}  // namespace
 
 void clear_matrix_cache() { cache().clear(); }
-
 
 const MatrixBundle& load_matrix_cached(const std::string& id, const std::string& source,
                                        const std::map<std::string, std::string>& params) {

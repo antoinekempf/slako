@@ -7,11 +7,11 @@ namespace slako {
 
 using ordinal_t = int;
 using size_type = int;
-using scalar_t  = double;
+using scalar_t = double;
 
 enum class Format { Csr, Bsr };
 
-enum class Arith   { Fp64 };
+enum class Arith { Fp64 };
 
 enum class Reorder { Natural };
 
@@ -29,4 +29,4 @@ bool from_string(const std::string&, SpmvAlgo&);
 
 std::vector<std::string> accepted_values(const std::string& axis);
 
-} // namespace slako
+}  // namespace slako

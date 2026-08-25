@@ -14,30 +14,28 @@ struct Cost {
 };
 
 struct Verification {
-  bool   performed = false;
-  bool   passed = false;
+  bool performed = false;
+  bool passed = false;
   double rel_2norm = 0.0;
 };
 
 struct RunRecord {
   std::string experiment;
-  std::string run_id;     
+  std::string run_id;
   std::string matrix_id;
   std::string kernel;
 
-  std::map<std::string, std::string> config;        // format, block_size, algo
-  std::map<std::string, double>      matrix_stats;  // rows, nnz, fill_ratio
-  std::map<std::string, std::string> notes;         // metadata
+  std::map<std::string, std::string> config;   // format, block_size, algo
+  std::map<std::string, double> matrix_stats;  // rows, nnz, fill_ratio
+  std::map<std::string, std::string> notes;    // metadata
 
-  Cost         cost;
-  Samples      samples;
-  double       setup_time_s = 0.0;
+  Cost cost;
+  Samples samples;
+  double setup_time_s = 0.0;
   Verification verification;
 
-  bool        ok = true;
+  bool ok = true;
   std::string error;
 };
 
-
-
-} // namespace slako
+}  // namespace slako

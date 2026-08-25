@@ -8,10 +8,14 @@ namespace {
 
 KokkosSparse::SPMVAlgorithm to_kk_algo(SpmvAlgo a) {
   switch (a) {
-    case SpmvAlgo::FastSetup:       return KokkosSparse::SPMV_FAST_SETUP;
-    case SpmvAlgo::Native:          return KokkosSparse::SPMV_NATIVE;
-    case SpmvAlgo::NativeMergePath: return KokkosSparse::SPMV_NATIVE_MERGE_PATH;
-    default:                        return KokkosSparse::SPMV_DEFAULT;
+    case SpmvAlgo::FastSetup:
+      return KokkosSparse::SPMV_FAST_SETUP;
+    case SpmvAlgo::Native:
+      return KokkosSparse::SPMV_NATIVE;
+    case SpmvAlgo::NativeMergePath:
+      return KokkosSparse::SPMV_NATIVE_MERGE_PATH;
+    default:
+      return KokkosSparse::SPMV_DEFAULT;
   }
 }
 
@@ -31,8 +35,10 @@ void SpmvKernel::setup(const RunContext& ctx) {
   Kokkos::fill_random(x_, pool, scalar_t{-1}, scalar_t{1});
   Kokkos::deep_copy(y_, scalar_t{0});
 
-  using csr_handle_t = KokkosSparse::SPMVHandle<exec_space, Operator::crs_t, vec_t, vec_t>;
-  using bsr_handle_t = KokkosSparse::SPMVHandle<exec_space, Operator::bsr_t, vec_t, vec_t>;
+  using csr_handle_t =
+      KokkosSparse::SPMVHandle<exec_space, Operator::crs_t, vec_t, vec_t>;
+  using bsr_handle_t =
+      KokkosSparse::SPMVHandle<exec_space, Operator::bsr_t, vec_t, vec_t>;
 
   const auto algo = to_kk_algo(ctx.algo);
   if (ctx.format == Format::Csr)
@@ -64,8 +70,7 @@ std::map<std::string, std::string> SpmvKernel::metadata() const {
           {"seed", std::to_string(ctx_.seed)}};
 }
 
-SLAKO_REGISTER(KernelRegistry, "spmv", "y <- A*x", [] {
-  return std::unique_ptr<Kernel>(new SpmvKernel());
-})
+SLAKO_REGISTER(KernelRegistry, "spmv", "y <- A*x",
+               [] { return std::unique_ptr<Kernel>(new SpmvKernel()); })
 
 }  // namespace slako

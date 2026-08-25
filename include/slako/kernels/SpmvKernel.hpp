@@ -30,17 +30,19 @@ class SpmvKernel final : public Kernel {
 
  private:
   RunContext ctx_;
-  Operator   op_;
-  vec_t      x_, y_;
-  Cost       cost_;
+  Operator op_;
+  vec_t x_, y_;
+  Cost cost_;
 
   // Les handles mettent en cache le setup TPL et portent le choix
   // d'algorithme. Ils sont construits dans setup() : en créer un dans run()
   // placerait la construction du handle dans la zone chronométrée -- bug de
   // benchmark classique et très trompeur. Un handle par type de matrice,
   // leurs paramètres template différant.
-  std::unique_ptr<KokkosSparse::SPMVHandle<exec_space, Operator::crs_t, vec_t, vec_t>> h_csr_;
-  std::unique_ptr<KokkosSparse::SPMVHandle<exec_space, Operator::bsr_t, vec_t, vec_t>> h_bsr_;
+  std::unique_ptr<KokkosSparse::SPMVHandle<exec_space, Operator::crs_t, vec_t, vec_t>>
+      h_csr_;
+  std::unique_ptr<KokkosSparse::SPMVHandle<exec_space, Operator::bsr_t, vec_t, vec_t>>
+      h_bsr_;
 };
 
 }  // namespace slako

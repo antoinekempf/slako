@@ -23,7 +23,8 @@ int main(int argc, char** argv) {
             f << blk * 4 + i + 1 << ' ' << blk * 4 + j + 1 << " 1.0\n";
     }
 
-    const auto& m = slako::load_matrix_cached("blocks", "matrix_market", {{"path", path}});
+    const auto& m =
+        slako::load_matrix_cached("blocks", "matrix_market", {{"path", path}});
     assert(m.rows == 8 && m.nnz == 32);
 
     const auto csr = slako::Operator::build(m, slako::Format::Csr, 1);
@@ -42,7 +43,11 @@ int main(int argc, char** argv) {
 
     // block_size ne divisant pas le nombre de lignes : doit échouer clairement.
     bool threw = false;
-    try { slako::Operator::build(m, slako::Format::Bsr, 3); } catch (...) { threw = true; }
+    try {
+      slako::Operator::build(m, slako::Format::Bsr, 3);
+    } catch (...) {
+      threw = true;
+    }
     assert(threw);
 
     // Invariant du modèle : le pire cas ne peut pas être sous le meilleur cas.

@@ -32,7 +32,6 @@ struct Samples {
     Samples s{d};
     return s.median();
   }
-
 };
 
-} // namespace slako
+}  // namespace slako

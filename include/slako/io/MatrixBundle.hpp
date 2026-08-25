@@ -3,8 +3,8 @@
 #include <map>
 #include <string>
 
-#include <Kokkos_Core.hpp>
 #include <KokkosSparse_CrsMatrix.hpp>
+#include <Kokkos_Core.hpp>
 
 #include <slako/core/Registry.hpp>
 #include <slako/core/Types.hpp>
@@ -12,8 +12,8 @@
 namespace slako {
 
 struct MatrixBundle {
-  using host_crs_t = KokkosSparse::CrsMatrix<scalar_t, ordinal_t, Kokkos::HostSpace,
-                                             void, size_type>;
+  using host_crs_t =
+      KokkosSparse::CrsMatrix<scalar_t, ordinal_t, Kokkos::HostSpace, void, size_type>;
 
   std::string id;
   std::map<std::string, std::string> tags;  // physics, discretization, origin...
@@ -23,7 +23,7 @@ struct MatrixBundle {
   ordinal_t rows = 0, cols = 0;
   size_type nnz = 0;
 
-  double    nnz_per_row_mean = 0.0;
+  double nnz_per_row_mean = 0.0;
   ordinal_t nnz_per_row_min = 0, nnz_per_row_max = 0;
 
   // Max |i - j| sur les non-zéros. Caractérise la localité avant qu'aucun

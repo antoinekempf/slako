@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
-#include <slako/engine/Reporter.hpp>
 #include <slako/core/Provenance.hpp>
+#include <slako/engine/Reporter.hpp>
 
-#include <nlohmann/json.hpp>
-#include <iomanip>
 #include <fstream>
+#include <iomanip>
+#include <nlohmann/json.hpp>
 
 namespace slako {
 
@@ -15,10 +15,10 @@ DerivedMetrics DerivedMetrics::from(const RunRecord& r, const std::string& stati
   d.time_s = (statistic == "min") ? r.samples.min() : r.samples.median();
   if (d.time_s <= 0.0) return d;
 
-  d.gflops   = r.cost.flops     / d.time_s / 1e9;
+  d.gflops = r.cost.flops / d.time_s / 1e9;
   d.gbps_min = r.cost.bytes_min / d.time_s / 1e9;
   d.gbps_max = r.cost.bytes_max / d.time_s / 1e9;
-  d.rel_mad  = r.samples.mad() / r.samples.median();
+  d.rel_mad = r.samples.mad() / r.samples.median();
   return d;
 }
 
@@ -32,9 +32,9 @@ class ConsoleReporter final : public Reporter {
     if (!header_) {
       os_ << std::left << std::setw(12) << "matrix" << std::setw(6) << "fmt"
           << std::setw(4) << "bs" << std::setw(20) << "algo" << std::right
-          << std::setw(11) << "time[ms]" << std::setw(10) << "GFLOP/s"
-          << std::setw(10) << "GB/s_lo" << std::setw(10) << "GB/s_hi"
-          << std::setw(9) << "relMAD" << std::setw(8) << "verif" << '\n';
+          << std::setw(11) << "time[ms]" << std::setw(10) << "GFLOP/s" << std::setw(10)
+          << "GB/s_lo" << std::setw(10) << "GB/s_hi" << std::setw(9) << "relMAD"
+          << std::setw(8) << "verif" << '\n';
       header_ = true;
     }
     auto cfg = [&](const char* k) {
@@ -52,8 +52,7 @@ class ConsoleReporter final : public Reporter {
         << std::right << std::fixed << std::setprecision(3) << std::setw(11)
         << d.time_s * 1e3 << std::setprecision(2) << std::setw(10) << d.gflops
         << std::setw(10) << d.gbps_min << std::setw(10) << d.gbps_max
-        << std::setprecision(1) << std::setw(8) << d.rel_mad * 100 << "%"
-        << std::setw(8)
+        << std::setprecision(1) << std::setw(8) << d.rel_mad * 100 << "%" << std::setw(8)
         << (!r.verification.performed ? "n/a" : (r.verification.passed ? "ok" : "ECHEC"))
         << '\n';
   }
@@ -70,15 +69,15 @@ namespace {
 nlohmann::json to_json(const RunRecord& r, const std::string& statistic) {
   const auto d = DerivedMetrics::from(r, statistic);
   nlohmann::json j;
-  j["schema"]       = "slako/result/v1";
-  j["experiment"]   = r.experiment;
-  j["run_id"]       = r.run_id;
-  j["matrix_id"]    = r.matrix_id;
-  j["kernel"]       = r.kernel;
-  j["config"]       = r.config;
+  j["schema"] = "slako/result/v1";
+  j["experiment"] = r.experiment;
+  j["run_id"] = r.run_id;
+  j["matrix_id"] = r.matrix_id;
+  j["kernel"] = r.kernel;
+  j["config"] = r.config;
   j["matrix_stats"] = r.matrix_stats;
-  j["notes"]        = r.notes;
-  j["ok"]           = r.ok;
+  j["notes"] = r.notes;
+  j["ok"] = r.ok;
   if (!r.ok) j["error"] = r.error;
 
   j["cost"] = {{"flops", r.cost.flops},
@@ -93,8 +92,10 @@ nlohmann::json to_json(const RunRecord& r, const std::string& statistic) {
                  {"setup_time_s", r.setup_time_s},
                  {"samples_s", r.samples.t}};
 
-  j["derived"] = {{"time_s", d.time_s}, {"gflops", d.gflops},
-                  {"gbps_min", d.gbps_min}, {"gbps_max", d.gbps_max},
+  j["derived"] = {{"time_s", d.time_s},
+                  {"gflops", d.gflops},
+                  {"gbps_min", d.gbps_min},
+                  {"gbps_max", d.gbps_max},
                   {"rel_mad", d.rel_mad}};
 
   j["verification"] = {{"performed", r.verification.performed},

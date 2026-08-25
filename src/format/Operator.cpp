@@ -35,8 +35,7 @@ Operator Operator::build(const MatrixBundle& m, Format f, int block_size) {
         Kokkos::view_alloc("entries", Kokkos::WithoutInitializing),
         m.A.graph.entries.extent(0));
     typename crs_t::values_type::non_const_type values(
-        Kokkos::view_alloc("values", Kokkos::WithoutInitializing),
-        m.A.values.extent(0));
+        Kokkos::view_alloc("values", Kokkos::WithoutInitializing), m.A.values.extent(0));
 
     Kokkos::deep_copy(rowmap, m.A.graph.row_map);
     Kokkos::deep_copy(entries, m.A.graph.entries);
@@ -50,9 +49,9 @@ Operator Operator::build(const MatrixBundle& m, Format f, int block_size) {
     // Vérifié ici plutôt que laissé échouer au fond de KokkosKernels, où le
     // message ne dirait rien de la configuration fautive.
     if (block_size <= 0 || m.rows % block_size != 0)
-      throw std::runtime_error(
-          "slako: block_size=" + std::to_string(block_size) +
-          " ne divise pas le nombre de lignes (" + std::to_string(m.rows) + ")");
+      throw std::runtime_error("slako: block_size=" + std::to_string(block_size) +
+                               " ne divise pas le nombre de lignes (" +
+                               std::to_string(m.rows) + ")");
 
     // On passe par un CSR device intermédiaire : la conversion BSR de
     // KokkosKernels part d'une CrsMatrix. Le coût de ce détour est compté
@@ -101,11 +100,11 @@ Cost Operator::spmv_cost(const MatrixBundle& m) const {
     // non-zéro. C'est précisément l'économie de métadonnées que le format
     // apporte, et elle doit apparaître dans le modèle sous peine de rendre la
     // comparaison de bande passante inexploitable.
-    c.bytes_min = stored_values_ * sv + blocks * si + (block_rows + 1) * so +
-                  rows * sv + cols * sv;
+    c.bytes_min =
+        stored_values_ * sv + blocks * si + (block_rows + 1) * so + rows * sv + cols * sv;
     // Pire cas : x rechargé par bloc, soit b valeurs par bloc.
-    c.bytes_max = stored_values_ * sv + blocks * si + (block_rows + 1) * so +
-                  rows * sv + blocks * b * sv;
+    c.bytes_max = stored_values_ * sv + blocks * si + (block_rows + 1) * so + rows * sv +
+                  blocks * b * sv;
   }
   return c;
 }

@@ -11,7 +11,7 @@ namespace slako {
 struct RunSpec {
   std::string matrix_id;
   std::string kernel;
-  std::map<std::string, std::string> config;  
+  std::map<std::string, std::string> config;
 
   std::string run_id(const std::string& experiment_name) const;
   std::string describe() const;

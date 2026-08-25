@@ -16,10 +16,10 @@ namespace slako {
 // Point du sweep entièrement résolu : ce que le runner passe à un noyau.
 struct RunContext {
   const MatrixBundle* matrix = nullptr;
-  Format   format = Format::Csr;
-  int      block_size = 1;
-  Arith    arith = Arith::Fp64;
-  Reorder  reorder = Reorder::Natural;
+  Format format = Format::Csr;
+  int block_size = 1;
+  Arith arith = Arith::Fp64;
+  Reorder reorder = Reorder::Natural;
   SpmvAlgo algo = SpmvAlgo::Default;
 
   // Fixée et reportée dans l'enregistrement : un benchmark dont le vecteur

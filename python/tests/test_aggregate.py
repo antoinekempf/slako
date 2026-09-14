@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Smoke test against a synthetic JSONL built from the exact record schema
+produced by src/engine/Reporter.cpp (`to_json`), so it drifts if that schema
+does -- there is no C++ test matrix behind this, only this fixture.
+"""
+import json
+
+from slako.aggregate import load, speedup
+
+
+def _record(matrix_id, fmt, block_size, gflops):
+    return {
+        "schema": "slako/result/v1",
+        "experiment": "v0_dg_diffusion_spmv",
+        "run_id": f"{matrix_id}-{fmt}-{block_size}",
+        "matrix_id": matrix_id,
+        "kernel": "spmv",
+        "config": {"format": fmt, "block_size": str(block_size),
+                   "spmv_algorithm": "default", "arith": "fp64", "reorder": "natural"},
+        "matrix_stats": {"rows": 1000, "nnz": 8000},
+        "notes": {},
+        "ok": True,
+        "cost": {"flops": 16000, "bytes_min": 1000, "bytes_max": 2000},
+        "timing": {"statistic": "median", "repetitions": 100,
+                   "setup_time_s": 0.001, "samples_s": [1e-6] * 100},
+        "derived": {"time_s": 1e-6, "gflops": gflops,
+                    "gbps_min": 1.0, "gbps_max": 2.0, "rel_mad": 0.01},
+        "verification": {"performed": True, "passed": True, "rel_2norm": 1e-14},
+        "provenance": {"git_sha": "deadbeef", "slako_version": "0.1.0"},
+    }
+
+
+def test_load_flattens_config_under_cfg_prefix(tmp_path):
+    p = tmp_path / "r.jsonl"
+    p.write_text(json.dumps(_record("m1", "csr", 1, 10.0)) + "\n")
+    df = load(str(p))
+    assert df.loc[0, "cfg.format"] == "csr"
+    assert df.loc[0, "derived.gflops"] == 10.0
+    assert "config.format" not in df.columns
+
+
+def test_speedup_matches_baseline_within_matrix(tmp_path):
+    p = tmp_path / "r.jsonl"
+    rows = [
+        _record("m1", "csr", 1, 10.0),
+        _record("m1", "bsr", 1, 15.0),
+        _record("m2", "csr", 1, 20.0),
+        _record("m2", "bsr", 1, 20.0),
+    ]
+    p.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    df = load(str(p))
+
+    out = speedup(df, baseline={"cfg.format": "csr"})
+    bsr_m1 = out[(out.matrix_id == "m1") & (out["cfg.format"] == "bsr")]
+    bsr_m2 = out[(out.matrix_id == "m2") & (out["cfg.format"] == "bsr")]
+    assert bsr_m1["speedup"].iloc[0] == 1.5
+    assert bsr_m2["speedup"].iloc[0] == 1.0
+
+
+def test_speedup_default_does_not_require_axes_the_baseline_is_pinned_on(tmp_path):
+    # Regression: the V0 experiment constrains CSR to block_size=1 while BSR
+    # sweeps block_size 1..64 (experiments/v0_spmv.yaml). A default that also
+    # grouped by cfg.block_size would only match BSR's block_size=1 row and
+    # silently return NaN for every other block size -- caught by running
+    # this against a real `slako_engine run` output, not just this fixture.
+    p = tmp_path / "r.jsonl"
+    rows = [
+        _record("m1", "csr", 1, 2.0),
+        _record("m1", "bsr", 1, 4.0),
+        _record("m1", "bsr", 2, 6.0),
+        _record("m1", "bsr", 4, 8.0),
+    ]
+    p.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    df = load(str(p))
+
+    out = speedup(df, baseline={"cfg.format": "csr"})
+    assert not out["speedup"].isna().any()
+    bsr = out[out["cfg.format"] == "bsr"].set_index("cfg.block_size")["speedup"]
+    assert bsr.to_dict() == {"1": 2.0, "2": 3.0, "4": 4.0}
+
+
+def test_speedup_by_can_require_matching_block_size(tmp_path):
+    p = tmp_path / "r.jsonl"
+    rows = [
+        _record("m1", "csr", 1, 2.0),
+        _record("m1", "bsr", 1, 4.0),
+        _record("m1", "bsr", 2, 6.0),
+    ]
+    p.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    df = load(str(p))
+
+    out = speedup(df, baseline={"cfg.format": "csr"}, by=["matrix_id", "cfg.block_size"])
+    bsr2 = out[out["cfg.block_size"] == "2"]
+    assert bsr2["speedup"].isna().all()  # no csr row at block_size=2 to match

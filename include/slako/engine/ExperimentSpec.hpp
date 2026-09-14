@@ -25,7 +25,11 @@ struct ExperimentSpec {
     double min_time_s = 0.0;
     double timeout_s = 120.0;
     std::string statistic = "median";
-    bool flush_cache = true;
+    // Off by default: no variant could be shown to evict the LLC without
+    // external instrumentation, and the one tested perturbed timings in an
+    // unexplained direction. See docs/ARCHITECTURE.md before flipping this
+    // to true in an experiment YAML.
+    bool flush_cache = false;
   };
 
   struct VerifySpec {

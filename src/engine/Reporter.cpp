@@ -43,7 +43,7 @@ class ConsoleReporter final : public Reporter {
     };
     if (!r.ok) {
       os_ << std::left << std::setw(12) << r.matrix_id << std::setw(6) << cfg("format")
-          << std::setw(4) << cfg("block_size") << "  ECHEC: " << r.error << '\n';
+          << std::setw(4) << cfg("block_size") << "  FAIL: " << r.error << '\n';
       return;
     }
     const auto d = DerivedMetrics::from(r, "median");
@@ -53,7 +53,7 @@ class ConsoleReporter final : public Reporter {
         << d.time_s * 1e3 << std::setprecision(2) << std::setw(10) << d.gflops
         << std::setw(10) << d.gbps_min << std::setw(10) << d.gbps_max
         << std::setprecision(1) << std::setw(8) << d.rel_mad * 100 << "%" << std::setw(8)
-        << (!r.verification.performed ? "n/a" : (r.verification.passed ? "ok" : "ECHEC"))
+        << (!r.verification.performed ? "n/a" : (r.verification.passed ? "ok" : "FAIL"))
         << '\n';
   }
 
@@ -106,7 +106,7 @@ nlohmann::json to_json(const RunRecord& r, const std::string& statistic) {
 class JsonlReporter final : public Reporter {
  public:
   explicit JsonlReporter(const std::string& path) : out_(path, std::ios::app) {
-    if (!out_) throw std::runtime_error("slako: impossible d'ouvrir " + path);
+    if (!out_) throw std::runtime_error("slako: cannot open " + path);
   }
   void write(const RunRecord& r) override {
     out_ << to_json(r, "median").dump() << '\n';

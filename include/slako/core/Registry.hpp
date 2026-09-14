@@ -19,15 +19,21 @@ class Registry {
     return r;
   }
 
+  // Throws on a duplicate key rather than silently keeping the first
+  // registration: a collision (copy-pasted SLAKO_REGISTER line, typo'd key)
+  // must fail loudly at static-init time, not produce a registry entry that
+  // quietly points at the wrong implementation.
   bool add(std::string key, std::string description, creator_t c) {
-    entries_.emplace(std::move(key), Entry{std::move(description), std::move(c)});
+    const bool inserted =
+        entries_.emplace(key, Entry{std::move(description), std::move(c)}).second;
+    if (!inserted) throw std::runtime_error("slako: duplicate registration for '" + key + "'");
     return true;
   }
 
   std::unique_ptr<Base> create(const std::string& key, Args... args) const {
     auto it = entries_.find(key);
     if (it == entries_.end())
-      throw std::runtime_error("slako: '" + key + "' non saved. " + available());
+      throw std::runtime_error("slako: '" + key + "' is not registered. " + available());
     return it->second.creator(args...);
   }
 
@@ -40,7 +46,7 @@ class Registry {
   }
 
   std::string available() const {
-    std::string s = "Available : ";
+    std::string s = "Available: ";
     for (const auto& e : entries_) s += e.first + " (" + e.second.description + ") ";
     return s;
   }

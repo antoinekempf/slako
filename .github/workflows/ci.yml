@@ -1,0 +1,129 @@
+name: CI
+
+# Versions pinned, same policy as CMakeLists.txt's own dependency fetch:
+# a result must be reproducible against a named version, and a moving
+# @latest tag is exactly the kind of untraceable variable this project
+# exists to eliminate.
+env:
+  KOKKOS_VERSION: 5.2.2
+  KOKKOSKERNELS_VERSION: 5.2.2
+  CLANG_FORMAT_VERSION: 22.1.8
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cpp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set Kokkos install prefix
+        run: echo "KOKKOS_PREFIX=$HOME/kokkos-install" >> "$GITHUB_ENV"
+
+      # Cached by exact version: a cache hit skips both builds below
+      # entirely. Miss only on the first run or a version bump in the env
+      # block above.
+      - name: Cache Kokkos + KokkosKernels install
+        id: cache-kokkos
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.KOKKOS_PREFIX }}
+          key: kokkos-${{ env.KOKKOS_VERSION }}-kokkoskernels-${{ env.KOKKOSKERNELS_VERSION }}-${{ runner.os }}-v1
+
+      - name: Build Kokkos (Serial)
+        if: steps.cache-kokkos.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch ${{ env.KOKKOS_VERSION }} \
+            https://github.com/kokkos/kokkos.git /tmp/kokkos
+          cmake -S /tmp/kokkos -B /tmp/kokkos-build \
+            -DCMAKE_INSTALL_PREFIX="$KOKKOS_PREFIX" \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_CXX_STANDARD=20 \
+            -DKokkos_ENABLE_SERIAL=ON \
+            -DKokkos_ENABLE_TESTS=OFF \
+            -DKokkos_ENABLE_EXAMPLES=OFF
+          cmake --build /tmp/kokkos-build -j"$(nproc)" --target install
+
+      # ETI restricted to what SLAKO actually instantiates (scalar_t=double,
+      # ordinal_t/size_type=int -- see include/slako/core/Types.hpp): cuts
+      # KokkosKernels' build time substantially over the default "everything"
+      # instantiation set, without SLAKO losing any coverage it would use.
+      - name: Build KokkosKernels
+        if: steps.cache-kokkos.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch ${{ env.KOKKOSKERNELS_VERSION }} \
+            https://github.com/kokkos/kokkos-kernels.git /tmp/kokkos-kernels
+          cmake -S /tmp/kokkos-kernels -B /tmp/kokkos-kernels-build \
+            -DCMAKE_INSTALL_PREFIX="$KOKKOS_PREFIX" \
+            -DCMAKE_PREFIX_PATH="$KOKKOS_PREFIX" \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DKokkosKernels_ENABLE_TESTS=OFF \
+            -DKokkosKernels_ENABLE_EXAMPLES=OFF \
+            -DKokkosKernels_ENABLE_TPL_BLAS=OFF \
+            -DKokkosKernels_ENABLE_TPL_LAPACK=OFF \
+            -DKokkosKernels_ENABLE_TPL_MKL=OFF \
+            -DKokkosKernels_ENABLE_TPL_CUSPARSE=OFF \
+            -DKokkosKernels_INST_DOUBLE=ON \
+            -DKokkosKernels_INST_FLOAT=OFF \
+            -DKokkosKernels_INST_COMPLEX_DOUBLE=OFF \
+            -DKokkosKernels_INST_COMPLEX_FLOAT=OFF \
+            -DKokkosKernels_INST_ORDINAL_INT=ON \
+            -DKokkosKernels_INST_ORDINAL_INT64_T=OFF \
+            -DKokkosKernels_INST_OFFSET_INT=ON \
+            -DKokkosKernels_INST_OFFSET_SIZE_T=OFF
+          cmake --build /tmp/kokkos-kernels-build -j"$(nproc)" --target install
+
+      - name: Configure SLAKO
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_PREFIX_PATH="$KOKKOS_PREFIX"
+
+      - name: Build
+        run: cmake --build build -j"$(nproc)"
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Smoke-run the engine
+        run: |
+          ./build/slako_engine env
+          ./build/slako_engine validate experiments/v0_spmv.yaml
+          ./build/slako_engine run experiments/v0_spmv.yaml
+
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - run: pip install -e "python/[test]"
+      - run: pytest python/tests/ -v
+
+  format:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      # Pinned to the version CONTRIBUTING.md tells contributors to install:
+      # clang-format's output differs between major versions, so a mismatch
+      # here would flag a contributor's correctly-formatted diff as wrong.
+      - run: pip install clang-format==${{ env.CLANG_FORMAT_VERSION }}
+      - run: |
+          clang-format --version
+          find include src driver tests \( -name '*.cpp' -o -name '*.hpp' \) -print0 \
+            | xargs -0 clang-format --dry-run --Werror

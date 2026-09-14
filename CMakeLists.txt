@@ -13,35 +13,6 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# --- Vendored dependencies ------------------------------------------------
-# Fetched rather than found: yaml-cpp and nlohmann/json are implementation
-# details of the parser and the reporter -- never exposed in a public header,
-# never present in a result. Vendoring them removes one environment variable
-# to manage on each target machine at no cost to reproducibility.
-include(FetchContent)
-
-FetchContent_Declare(yaml-cpp
-  GIT_REPOSITORY https://github.com/jbeder/yaml-cpp.git
-  GIT_TAG 0.8.0
-  GIT_SHALLOW TRUE)
-set(YAML_CPP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(YAML_CPP_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
-set(YAML_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-
-FetchContent_Declare(nlohmann_json
-  GIT_REPOSITORY https://github.com/nlohmann/json.git
-  GIT_TAG v3.11.3
-  GIT_SHALLOW TRUE)
-set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
-
-# yaml-cpp 0.8.0 declares cmake_minimum_required(VERSION 3.4), which CMake >= 4
-# refuses. Set only while configuring the dependencies, then cleared: left in
-# place it would also apply to SLAKO, silently disabling its modern policies.
-set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
-FetchContent_MakeAvailable(yaml-cpp)
-FetchContent_MakeAvailable(nlohmann_json)
-unset(CMAKE_POLICY_VERSION_MINIMUM)
-
 # --- Environment dependencies ---------------------------------------------
 # Found, never vendored. The whole point of a SLAKO result is to name the exact
 # version it was taken against, so a developer can reproduce it on their own
@@ -81,6 +52,24 @@ set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 FetchContent_MakeAvailable(yaml-cpp)
 FetchContent_MakeAvailable(nlohmann_json)
 unset(CMAKE_POLICY_VERSION_MINIMUM)
+
+# --- Source provenance ------------------------------------------------------
+# The SHA is captured at CONFIGURE time, not at build time: it goes stale after
+# a few commits without reconfiguring. Acceptable for now, but worth knowing
+# before citing a result -- hence the -dirty suffix, which at least avoids
+# attributing a measurement to a commit that does not produce it.
+execute_process(COMMAND git rev-parse --short HEAD
+  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+  OUTPUT_VARIABLE SLAKO_GIT_SHA
+  OUTPUT_STRIP_TRAILING_WHITESPACE
+  ERROR_QUIET)
+execute_process(COMMAND git diff --quiet
+  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+  RESULT_VARIABLE SLAKO_GIT_DIRTY)
+if(NOT SLAKO_GIT_DIRTY EQUAL 0)
+  set(SLAKO_GIT_SHA "${SLAKO_GIT_SHA}-dirty")
+endif()
+message(STATUS "slako: git ${SLAKO_GIT_SHA}")
 
 # --- Library --------------------------------------------------------------
 # SHARED, not static: matrix sources and kernels self-register through static

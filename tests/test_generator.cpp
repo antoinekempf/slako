@@ -22,12 +22,11 @@ namespace {
 // generalisation trustworthy rather than tuned to one case.
 void check(const char* id, int nx, int ny, int nz, int p) {
   const int nb = (p + 1) * (p + 1) * (p + 1);
-  const auto& b = slako::load_matrix_cached(
-      id, "dg_structured",
-      {{"nx", std::to_string(nx)},
-       {"ny", std::to_string(ny)},
-       {"nz", std::to_string(nz)},
-       {"p", std::to_string(p)}});
+  const auto& b = slako::load_matrix_cached(id, "dg_structured",
+                                            {{"nx", std::to_string(nx)},
+                                             {"ny", std::to_string(ny)},
+                                             {"nz", std::to_string(nz)},
+                                             {"p", std::to_string(p)}});
 
   const long n_cells = static_cast<long>(nx) * ny * nz;
   assert(b.rows == n_cells * nb);
@@ -50,9 +49,9 @@ int main(int argc, char** argv) {
     // operator. Reproducing its statistics is what licenses replacing the
     // MatrixMarket file with a generated matrix.
     check("gen_q1", 10, 10, 10, 1);
-    const auto& q1 = slako::load_matrix_cached(
-        "gen_q1", "dg_structured",
-        {{"nx", "10"}, {"ny", "10"}, {"nz", "10"}, {"p", "1"}});
+    const auto& q1 =
+        slako::load_matrix_cached("gen_q1", "dg_structured",
+                                  {{"nx", "10"}, {"ny", "10"}, {"nz", "10"}, {"p", "1"}});
     assert(q1.rows == 8000);
     assert(q1.nnz == 409600);
     assert(std::abs(q1.nnz_per_row_mean - 51.2) < 1e-9);
@@ -66,8 +65,7 @@ int main(int argc, char** argv) {
     // Q3: 64 DOFs per cell. Grid kept small because nnz grows as n_basis^2.
     check("gen_q3", 3, 3, 3, 3);
     const auto& q3 = slako::load_matrix_cached(
-        "gen_q3", "dg_structured",
-        {{"nx", "3"}, {"ny", "3"}, {"nz", "3"}, {"p", "3"}});
+        "gen_q3", "dg_structured", {{"nx", "3"}, {"ny", "3"}, {"nz", "3"}, {"p", "3"}});
     assert(q3.rows == 27 * 64);
 
     // A non-cubic grid: guards the index arithmetic, which a cubic grid would

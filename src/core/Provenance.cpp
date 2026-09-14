@@ -2,10 +2,10 @@
 #include <slako/core/Provenance.hpp>
 
 #include <unistd.h>
+#include <cstdlib>
 #include <ctime>
 #include <fstream>
 #include <sstream>
-#include <cstdlib>
 
 #include <Kokkos_Core.hpp>
 
@@ -63,7 +63,7 @@ const Provenance& Provenance::capture() {
 #endif
     x.flush_bytes = static_cast<double>(flush_buffer_bytes());
     x.omp_proc_bind = getenv("OMP_PROC_BIND") ? getenv("OMP_PROC_BIND") : "(unset)";
-    x.omp_places    = getenv("OMP_PLACES")    ? getenv("OMP_PLACES")    : "(unset)";
+    x.omp_places = getenv("OMP_PLACES") ? getenv("OMP_PLACES") : "(unset)";
     x.omp_num_threads = getenv("OMP_NUM_THREADS") ? getenv("OMP_NUM_THREADS") : "(unset)";
     return x;
   }();

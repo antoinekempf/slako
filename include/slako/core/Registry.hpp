@@ -26,7 +26,8 @@ class Registry {
   bool add(std::string key, std::string description, creator_t c) {
     const bool inserted =
         entries_.emplace(key, Entry{std::move(description), std::move(c)}).second;
-    if (!inserted) throw std::runtime_error("slako: duplicate registration for '" + key + "'");
+    if (!inserted)
+      throw std::runtime_error("slako: duplicate registration for '" + key + "'");
     return true;
   }
 

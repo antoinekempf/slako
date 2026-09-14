@@ -98,8 +98,8 @@ class DgStructuredSource final : public MatrixSource {
 
     entries_t entries(
         Kokkos::view_alloc("slako::gen_entries", Kokkos::WithoutInitializing), total_nnz);
-    values_t values(
-        Kokkos::view_alloc("slako::gen_values", Kokkos::WithoutInitializing), total_nnz);
+    values_t values(Kokkos::view_alloc("slako::gen_values", Kokkos::WithoutInitializing),
+                    total_nnz);
 
     // --- Fill entries and values ----------------------------------------
     Kokkos::parallel_for(

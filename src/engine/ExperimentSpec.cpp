@@ -76,7 +76,18 @@ ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
     s.matrices.push_back(std::move(e));
   }
 
-  for (const auto& k : root["kernels"]) s.kernels.push_back(k.as<std::string>());
+  for (const auto& k : root["kernels"]) {
+    KernelEntry e;
+    if (k.IsScalar()) {
+      e.name = k.as<std::string>();
+    } else if (k.IsMap()) {
+      e.name = scalar(k["name"], "kernels[].name");
+      e.params = string_map(k["params"], "kernels[].params");
+    } else {
+      fail("kernels[] entries must be a scalar name or a map with 'name'");
+    }
+    s.kernels.push_back(std::move(e));
+  }
 
   // Axis values are read as strings, never as integers: the string that goes
   // into the run_id is then exactly the one that comes back out in the record,
@@ -139,6 +150,14 @@ void ExperimentSpec::validate() const {
     // construction of the reference point.
     if (!seen.insert(m.id).second) fail("duplicate matrix id: " + m.id);
     if (m.source.empty()) fail("matrix '" + m.id + "' has no 'source'");
+  }
+
+  std::set<std::string> seen_kernels;
+  for (const auto& k : kernels) {
+    if (k.name.empty()) fail("a kernel entry has no 'name'");
+    // Duplicate names would make build_context()'s lookup ambiguous about
+    // which entry's params apply.
+    if (!seen_kernels.insert(k.name).second) fail("duplicate kernel name: " + k.name);
   }
 
   // An axis missing from this table is a typo, not an extension: accepting it

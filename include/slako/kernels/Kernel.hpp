@@ -26,6 +26,11 @@ struct RunContext {
   // between runs is not a benchmark.
   std::uint64_t seed = 20260825;
 
+  // Free-form, from this kernel's own `params` entry in the experiment YAML
+  // (`kernels: [{name: ..., params: {...}}]`) -- see
+  // ExperimentSpec::KernelEntry. Empty for a kernel that takes none, and
+  // never inspected outside the kernel that declared the keys: no other
+  // framework code reads this map.
   std::map<std::string, std::string> options;
 };
 

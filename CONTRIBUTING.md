@@ -45,6 +45,13 @@ Implement `slako::Kernel` and add one `SLAKO_REGISTER` line at the bottom of
 your `.cpp`. There is no central switch statement to edit, so two contributors
 can add two kernels without touching the same line.
 
+A kernel that needs its own parameter (a tile size, a tolerance, a slice
+count) declares it in the experiment YAML rather than as a new axis:
+`kernels: [{name: my_kernel, params: {tile: "8"}}]`. Read it back from
+`RunContext::options` in `setup()`. Nothing outside the kernel that declared
+a key ever looks at it -- the same free-form, uninterpreted pattern
+`matrices[].params` already uses for a `MatrixSource`.
+
 The contract that matters:
 
 - `setup()` is untimed by contract, but measured and reported

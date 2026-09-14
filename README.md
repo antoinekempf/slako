@@ -159,7 +159,9 @@ and to accept a real operator later; it is not part of the V0 sweep.
 
 - **a kernel** -- implement `Kernel` (5 methods), add one `SLAKO_REGISTER`
   line. No central switch to edit, so two contributors never touch the same
-  line.
+  line. A kernel-specific parameter goes in
+  `kernels: [{name: ..., params: {...}}]`, not a new axis -- see
+  CONTRIBUTING.md.
 - **a matrix source** -- implement `MatrixSource`, register it.
 - **an axis value** -- add the enum value and its string mapping in
   `core/Types.cpp`, list it in the YAML. Existing records remain valid.

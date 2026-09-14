@@ -73,7 +73,7 @@ std::vector<RunSpec> expand(const ExperimentSpec& spec) {
   out.reserve(spec.matrices.size() * spec.kernels.size() * configs.size());
   for (const auto& m : spec.matrices)
     for (const auto& k : spec.kernels)
-      for (const auto& c : configs) out.push_back(RunSpec{m.id, k, c});
+      for (const auto& c : configs) out.push_back(RunSpec{m.id, k.name, c});
   return out;
 }
 

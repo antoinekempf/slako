@@ -77,8 +77,14 @@ RunContext build_context(const ExperimentSpec& spec, const RunSpec& rs) {
     if (m.id == rs.matrix_id) entry = &m;
   if (!entry) throw std::runtime_error("slako: unknown matrix: " + rs.matrix_id);
 
+  const ExperimentSpec::KernelEntry* kernel_entry = nullptr;
+  for (const auto& k : spec.kernels)
+    if (k.name == rs.kernel) kernel_entry = &k;
+  if (!kernel_entry) throw std::runtime_error("slako: unknown kernel: " + rs.kernel);
+
   RunContext ctx;
   ctx.matrix = &load_matrix_cached(entry->id, entry->source, entry->params);
+  ctx.options = kernel_entry->params;
   ctx.format = parse_axis(rs.config, "format", Format::Csr);
   ctx.arith = parse_axis(rs.config, "arith", Arith::Fp64);
   ctx.reorder = parse_axis(rs.config, "reorder", Reorder::Natural);

@@ -14,6 +14,16 @@ struct ExperimentSpec {
     std::map<std::string, std::string> tags;
   };
 
+  // `params` is free-form and never validated centrally, same as
+  // MatrixEntry::params: a kernel interprets its own keys (see
+  // RunContext::options), so a new kernel-specific parameter never requires
+  // touching ExperimentSpec or Expander. `kernels: [spmv]` (a bare name) is
+  // shorthand for `{name: spmv}` with empty params.
+  struct KernelEntry {
+    std::string name;
+    std::map<std::string, std::string> params;
+  };
+
   struct Constraint {
     std::map<std::string, std::string> when;
     std::map<std::string, std::string> require;
@@ -43,7 +53,7 @@ struct ExperimentSpec {
   std::string schema = "slako/experiment/v1";
 
   std::vector<MatrixEntry> matrices;
-  std::vector<std::string> kernels;
+  std::vector<KernelEntry> kernels;
 
   std::map<std::string, std::vector<std::string>> axes;
 

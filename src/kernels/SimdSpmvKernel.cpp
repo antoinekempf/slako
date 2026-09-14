@@ -12,7 +12,18 @@ namespace slako {
 namespace {
 
 using simd_t = Kokkos::Experimental::simd<scalar_t>;
-using simd_index_t = Kokkos::Experimental::simd<ordinal_t>;
+// NOT Kokkos::Experimental::simd<ordinal_t>: that picks ordinal_t's OWN
+// native width, which is not simd_t's on any ISA where the two types differ
+// in size -- e.g. on AVX2, simd<double> is 4-wide (256 bits / 64) but
+// simd<int> is 8-wide (256 bits / 32). unchecked_gather_from needs exactly
+// as many indices as simd_t has lanes, so the index type is pinned to
+// simd_t's own Abi instead of asking Kokkos to pick one for ordinal_t.
+// Caught only by actually compiling for AVX2 (avx2_fixed_size<4> vs <8> is
+// a hard compile error there); silently well-defined by coincidence on the
+// NEON build this kernel was first written and tested against, which is
+// exactly why this needed a second ISA to find.
+using simd_index_t =
+    Kokkos::Experimental::basic_simd<ordinal_t, typename simd_t::abi_type>;
 
 // Not constexpr: basic_simd<T,Abi>::size is itself a runtime-callable
 // integral_constant, and there is no need to force this through a constexpr

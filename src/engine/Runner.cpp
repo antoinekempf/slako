@@ -13,7 +13,13 @@ namespace slako {
 // this machine but not on very large-cache parts, and a flush smaller than the
 // LLC gives the illusion of having purged.
 std::size_t flush_buffer_bytes() {
+#ifdef _SC_LEVEL3_CACHE_SIZE
+  // glibc-specific: not declared on non-Linux libcs (e.g. macOS), which fall
+  // through to the same fixed-size default as an undetectable LLC.
   const long llc = sysconf(_SC_LEVEL3_CACHE_SIZE);
+#else
+  const long llc = -1;
+#endif
   return (llc > 0) ? static_cast<std::size_t>(llc) * 4 : (256u << 20);
 }
 

@@ -54,7 +54,13 @@ const Provenance& Provenance::capture() {
     x.cpu_model = read_cpu_model();
     x.hostname = host();
     x.timestamp_utc = utc_now();
+#ifdef _SC_LEVEL3_CACHE_SIZE
+    // glibc-specific: not declared on non-Linux libcs (e.g. macOS). llc_bytes
+    // is documented as "0 when undeterminable" precisely for this case.
     x.llc_bytes = static_cast<double>(sysconf(_SC_LEVEL3_CACHE_SIZE));
+#else
+    x.llc_bytes = 0.0;
+#endif
     x.flush_bytes = static_cast<double>(flush_buffer_bytes());
     x.omp_proc_bind = getenv("OMP_PROC_BIND") ? getenv("OMP_PROC_BIND") : "(unset)";
     x.omp_places    = getenv("OMP_PLACES")    ? getenv("OMP_PLACES")    : "(unset)";

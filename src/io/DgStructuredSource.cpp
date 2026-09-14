@@ -32,7 +32,8 @@ int param_int(const std::map<std::string, std::string>& p, const std::string& ke
 // solver's iteration count is a property of the physics, so convergence
 // studies still need the real matrices.
 //
-// Structure, matching the assembler in the diffusion-dg code:
+// Structure, matching a standard DG assembler's layout (and this project's
+// driving use case, the neutron-diffusion operator -- see data/README.md):
 //   - cells numbered lexicographically, ic = i + nx*(j + ny*k)
 //   - (p+1)^3 DOFs per cell, contiguous: dof = ic * n_basis + local
 //   - coupling to face neighbours only (6 in 3D), no edges or corners

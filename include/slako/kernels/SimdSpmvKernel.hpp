@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: BSD-3-Clause
+#pragma once
+#include <memory>
+
+#include <slako/format/Operator.hpp>
+#include <slako/kernels/Kernel.hpp>
+
+namespace slako {
+
+// y <- A*x on CSR, hand-rolled with Kokkos::Experimental::simd instead of
+// KokkosSparse::spmv. KokkosKernels has no SIMD-explicit SpMV path -- its
+// native kernels are scalar loops (relying on the compiler to auto-vectorize)
+// or a TPL call -- so this kernel exists to give that comparison a second,
+// independent data point on the same matrix, same verification, same
+// provenance as `spmv`.
+//
+// One Kokkos thread per row. Within a row, walks the nonzeros
+// Kokkos::Experimental::simd<scalar_t>::size() at a time: the row's `values`
+// are contiguous (a plain load), the corresponding `x` entries are not
+// (column indices aren't contiguous -- a gather). A scalar tail handles a
+// row whose nnz isn't a multiple of the width. See metadata()'s
+// `simd_width`: the width Kokkos actually picked for THIS build is reported
+// on every record, because it can silently be 1 (see setup.hpp's own note on
+// this -- built without a `Kokkos_ARCH_*` flag, this degrades to a correct
+// but non-vectorized scalar loop, which would make any comparison against
+// `spmv` meaningless without the reader knowing).
+//
+// CSR, block_size=1 only. A block-SIMD (BSR) variant is a separate,
+// larger exercise (SIMD across dense b×b blocks rather than across ragged
+// row nonzeros) -- left for later rather than folded in here.
+//
+// Host-only: Kokkos::Experimental::reduce/gather used here are host-side
+// facilities, matching this project's current single-node, host-backend
+// scope (see README's Scope table).
+class SimdSpmvKernel final : public Kernel {
+ public:
+  using exec_space = Kokkos::DefaultExecutionSpace;
+  using vec_t = Kokkos::View<scalar_t*, exec_space>;
+
+  std::string name() const override { return "spmv_simd"; }
+
+  void setup(const RunContext&) override;
+  void run() override;
+  Cost cost() const override { return cost_; }
+  result_view_t result() const override { return y_; }
+  std::map<std::string, std::string> metadata() const override;
+
+ private:
+  RunContext ctx_;
+  Operator op_;
+  vec_t x_, y_;
+  Cost cost_;
+};
+
+}  // namespace slako

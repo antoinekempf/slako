@@ -87,6 +87,7 @@ add_library(slako SHARED
   src/format/Operator.cpp
   src/kernels/Kernel.cpp
   src/kernels/SpmvKernel.cpp
+  src/kernels/SimdSpmvKernel.cpp
   src/engine/Runner.cpp
   src/engine/Reporter.cpp)
 

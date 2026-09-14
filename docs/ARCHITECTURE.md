@@ -112,6 +112,12 @@ pattern.
   experiment prunes that combination by constraint.
 - The git SHA in provenance is captured at *configure* time, not build time, so
   it goes stale after a few commits without reconfiguring.
+- `_SC_LEVEL3_CACHE_SIZE` (`Provenance.cpp`, `Runner.cpp`) is a glibc extension,
+  absent on other libcs (macOS's, for one). Guarded behind `#ifdef`; on a libc
+  where it is missing, `llc_bytes` reports 0 (already the documented value for
+  "undeterminable") and the flush buffer falls back to its fixed 256 MiB
+  default. Development happens on Linux; this keeps a non-Linux build compiling
+  rather than promising cache-size detection it cannot deliver there.
 
 ## Extension points not yet used
 

@@ -51,6 +51,15 @@ ctest --test-dir build
 
 Output is JSON Lines under `results/`, plus a table on stdout.
 
+## Analysis (optional, Python)
+
+`python/` is a small, separate package: loading and joining JSONL is not part
+of a measurement, so it never touches the C++ build.
+
+```bash
+pip install -e python/
+```
+
 ```python
 from slako.aggregate import load, speedup
 df = load("results/v0_dg_diffusion_spmv.jsonl")
@@ -142,6 +151,10 @@ Generated and exported operators of the same configuration agree on both
 structure and SpMV timings (see docs/ARCHITECTURE.md), so a result obtained on
 one machine can be reproduced on another with no data transfer.
 
+V0 experiments use `dg_structured` exclusively for this reason. `matrix_market`
+exists to validate the generator against a real export (see `data/README.md`)
+and to accept a real operator later; it is not part of the V0 sweep.
+
 ## Extending
 
 - **a kernel** -- implement `Kernel` (5 methods), add one `SLAKO_REGISTER`
@@ -155,6 +168,11 @@ one machine can be reproduced on another with no data transfer.
 
 Working single-node SpMV benchmark with verified CSR and BSR paths. Known
 limitations are listed in `docs/ARCHITECTURE.md`.
+
+## Contributing
+
+See `CONTRIBUTING.md` -- what a pull request must not do, how to add a
+kernel/matrix source/axis value, and the build/format/test loop.
 
 ## License
 

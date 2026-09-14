@@ -48,5 +48,54 @@ can add two kernels without touching the same line.
 The contract that matters:
 
 - `setup()` is untimed by contract, but measured and reported
-- `run()` performs exactly one invocation and does **not** fence
-- `cost()` returns
+- `run()` performs exactly one invocation and does **not** fence -- the
+  runner fences, so every kernel is accounted for identically
+- `cost()` returns the analytic flops and bytes for one call, in the
+  useful-flops / real-bytes convention `Result.hpp` documents -- `DerivedMetrics`
+  turns this into GFLOP/s and GB/s in exactly one place, so a kernel must not
+  compute a rate itself
+- `result()` returns the device output vector, if any. The runner uses it to
+  build the sweep's reference point and to verify every other point against
+  it. Return `{}` (the default) when the kernel has no vector output;
+  verification is then skipped for it rather than faked
+
+## Adding a matrix source
+
+Implement `slako::MatrixSource` (one method, `load()`) and register it with
+`SLAKO_REGISTER(MatrixSourceRegistry, ...)`. Hand back a `MatrixBundle` with
+the host-side fp64 CSR filled in; call `compute_stats()` on it (the caller in
+`load_matrix_cached` already does this, so a source itself only builds the
+graph and values, never the derived structural fields).
+
+Read `src/io/DgStructuredSource.cpp` before adding a third source alongside
+`dg_structured` and `matrix_market`: a source that *generates* a matrix from a
+handful of parameters is strongly preferred over one that reads a file, for
+the reason `data/README.md` gives -- it is what makes a result reproducible by
+someone with no access to your data.
+
+## Adding an axis value
+
+Add the enum value and its string mapping in `core/Types.cpp`
+(`to_string` / `from_string` / `accepted_values`), then list the value in an
+experiment YAML. `ExperimentSpec::validate()` rejects any axis name or value
+it does not recognize by design: a typo in a sweep must fail loudly, not
+silently shrink the sweep by one point. This also means existing result files
+stay valid when a new value is enabled -- the record schema only changes when
+an axis itself is added or removed, never when a value is.
+
+## Pull requests
+
+- One topic per PR. A formatting-only diff (`slako-format`) never rides
+  alongside a functional change -- see "Formatting" above.
+- A new kernel or matrix source needs a registration test in the style of
+  `tests/test_core.cpp`'s `DummyRegistry` fixture at minimum; a numerical one
+  where the kernel's correctness isn't otherwise obvious.
+- Point to `docs/ARCHITECTURE.md` in the PR description for any decision that
+  is not obvious from the diff itself -- that file exists so a reviewer does
+  not have to reconstruct the reasoning from the code alone, and so it does
+  not have to be reconstructed again the next time the same question comes up.
+
+## License
+
+BSD-3-Clause (see `LICENSE`). By submitting a change you agree it is
+licensed under the same terms.

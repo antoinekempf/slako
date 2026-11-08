@@ -3,8 +3,6 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <numeric>
-#include <random>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -136,24 +134,6 @@ perm_t rcm_permutation(const MatrixBundle::host_crs_t& A, int block_size) {
   for (ordinal_t I = 0; I < n_blocks; ++I)
     for (int k = 0; k < block_size; ++k)
       p(I * block_size + k) = labels(I) * block_size + k;
-  return p;
-}
-
-perm_t shuffled_cell_permutation(ordinal_t n_cells, ordinal_t dofs_per_cell,
-                                 std::uint64_t seed) {
-  std::vector<ordinal_t> cell(n_cells);
-  std::iota(cell.begin(), cell.end(), ordinal_t{0});
-  std::mt19937_64 rng(seed);
-  for (ordinal_t i = n_cells - 1; i > 0; --i) {
-    const auto j = static_cast<ordinal_t>(rng() % static_cast<std::uint64_t>(i + 1));
-    std::swap(cell[i], cell[j]);
-  }
-
-  perm_t p(Kokkos::view_alloc("slako::shuffle", Kokkos::WithoutInitializing),
-           static_cast<std::size_t>(n_cells) * dofs_per_cell);
-  for (ordinal_t ic = 0; ic < n_cells; ++ic)
-    for (ordinal_t a = 0; a < dofs_per_cell; ++a)
-      p(ic * dofs_per_cell + a) = cell[ic] * dofs_per_cell + a;
   return p;
 }
 

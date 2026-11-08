@@ -94,24 +94,13 @@ int main(int argc, char** argv) {
     const auto R = slako::permute_symmetric(S, perm);
     assert(slako::profile_bandwidth(R) == 1);
 
-    // --- shuffled_cell_permutation -----------------------------------------
-    const auto sp = slako::shuffled_cell_permutation(5, 3, 42);
-    assert(sp.extent(0) == 15);
-    std::vector<int> hit(15, 0);
-    for (int i = 0; i < 15; ++i) hit[sp(i)]++;
-    for (int h : hit) assert(h == 1);  // a permutation
-    for (int c = 0; c < 5; ++c)        // cells move as blocks
-      for (int a = 1; a < 3; ++a) assert(sp(c * 3 + a) == sp(c * 3) + a);
-    const auto sp2 = slako::shuffled_cell_permutation(5, 3, 42);
-    for (int i = 0; i < 15; ++i) assert(sp(i) == sp2(i));  // same seed, same result
-
     // --- block-level RCM moves blocks whole -------------------------------
-    // dg_shuffled Q1: 8 DOFs per cell. With block_size 8 the permutation must
+    // dg_structured Q1: 8 DOFs per cell. With block_size 8 the permutation must
     // send each aligned group of 8 rows to an aligned group of 8, in order.
     {
       const std::map<std::string, std::string> bparams = {
-          {"nx", "5"}, {"ny", "5"}, {"nz", "5"}, {"p", "1"}, {"seed", "9"}};
-      const auto& bm = slako::load_matrix_cached("blk", "dg_shuffled", bparams);
+          {"nx", "5"}, {"ny", "5"}, {"nz", "5"}, {"p", "1"}};
+      const auto& bm = slako::load_matrix_cached("blk", "dg_structured", bparams);
       for (int b : {8, 4, 2}) {
         const auto bp = slako::rcm_permutation(bm.A, b);
         assert(bp.extent(0) == static_cast<std::size_t>(bm.rows));
@@ -131,21 +120,6 @@ int main(int argc, char** argv) {
       }
       assert(threw);
     }
-
-    // --- dg_shuffled keeps the structure, loses the locality --------------
-    const std::map<std::string, std::string> params = {
-        {"nx", "6"}, {"ny", "6"}, {"nz", "6"}, {"p", "1"}, {"seed", "7"}};
-    const auto& nat = slako::load_matrix_cached("n", "dg_structured", params);
-    const auto& shuf = slako::load_matrix_cached("s", "dg_shuffled", params);
-    assert(shuf.rows == nat.rows && shuf.nnz == nat.nnz);
-    assert(shuf.nnz_per_row_min == nat.nnz_per_row_min);
-    assert(shuf.nnz_per_row_max == nat.nnz_per_row_max);
-    assert(shuf.profile_bandwidth > nat.profile_bandwidth);
-
-    // RCM must win back most of what the shuffle destroyed.
-    const auto rp = slako::rcm_permutation(shuf.A);
-    const auto rs = slako::permute_symmetric(shuf.A, rp);
-    assert(slako::profile_bandwidth(rs) < shuf.profile_bandwidth);
   }
   slako::clear_matrix_cache();
   std::cout << "permutation: ok\n";

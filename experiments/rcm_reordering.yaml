@@ -1,57 +1,51 @@
-# Reverse Cuthill-McKee reordering on a DG operator, CSR and BSR.
+# Reverse Cuthill-McKee reordering on an unstructured finite-element operator.
 #
-# For BSR the ordering is computed on the graph of blocks, so each 8x8 block
-# (one DG-Q1 cell) moves whole and stays dense: fill_ratio is 1.0 before and
-# after, which the records let you check.
+# The operator is the P1 stiffness matrix of the Laplacian on a random Delaunay
+# tetrahedral mesh (src/io/FemUnstructuredSource.cpp): a real FEM connectivity,
+# with a spread of node degrees, not the constant stencil of a structured grid.
+# The same mesh is numbered two ways:
+#   - random:        node ids follow point generation order -- an arbitrary
+#                    numbering, as a mesh generator may leave it.
+#   - lexicographic: nodes sorted by (x, y, z) -- a sweep order, a sensible
+#                    numbering to start from.
+# Only the numbering differs. The difference between the two natural points is
+# what a bad numbering costs; the difference natural -> rcm on the random one is
+# what a reordering buys; rcm on the lexicographic one shows what is left to
+# gain when the numbering is already decent.
 #
-# Two operators with the same connectivity and the same sparsity statistics:
-#   - dg_structured: cells numbered lexicographically. Already close to a
-#     bandwidth-optimal order, so RCM is expected to change little: this is the
-#     control.
-#   - dg_shuffled:   the same operator with cells renumbered at random, the way a
-#     mesh generator's arbitrary numbering would leave them. RCM has something
-#     to recover here.
-# Only the numbering differs, so any difference between the two natural points
-# is the cost of a bad numbering, and the difference natural -> rcm on the
-# shuffled operator is what a reordering buys.
+# Size matters: a numbering only costs something once the input vector `x` no
+# longer fits in cache. 2 000 000 nodes is 16 MB of `x`, beyond the caches of the
+# laptop this was developed on (at 500 000 nodes the same experiment shows a
+# 15 % effect instead of 40-60 %). On a server part with a 100+ MB last-level
+# cache `x` still fits: compare `working_set_bytes` and `llc_bytes` in the
+# records, and raise `n` until it does not. Building a mesh of this size takes
+# about a minute and a few GB; the whole experiment runs in under five minutes.
 #
-# Size matters: the numbering only costs something once the input vector `x` no
-# longer fits in cache. 48^3 cells of DG-Q1 is 884 736 rows, so `x` is ~7 MB;
-# on a smaller grid (for instance DG-Q2 at 16^3, x ~ 0.9 MB) all four points
-# measure the same, which is a true statement about that size and not a defect
-# of the reordering. Compare `working_set_bytes` and `llc_bytes` in the records,
-# and grow the grid if `x` fits in your last-level cache.
-#
-# Not an unstructured mesh: connectivity is still the 6-face hexahedral stencil
-# (see src/io/DgShuffledSource.cpp). Read `profile_bandwidth` and
-# `profile_bandwidth_reordered` in the records next to the timings.
+# CSR only: one scalar degree of freedom per node, so there are no natural blocks.
 schema: slako/experiment/v1
 name: rcm_reordering
 
 description: >
-  CSR and BSR SpMV on a DG-Q1 operator, natural versus reverse Cuthill-McKee
-  ordering, on a lexicographic and on a randomly numbered grid.
+  CSR SpMV on a P1 FEM Laplacian over an unstructured tetrahedral mesh, natural
+  versus reverse Cuthill-McKee ordering, from a random and from a sweep
+  numbering.
 
 matrices:
-  - id: structured_q1_48
-    source: dg_structured
-    params: {nx: 48, ny: 48, nz: 48, p: 1}
-  - id: shuffled_q1_48
-    source: dg_shuffled
-    params: {nx: 48, ny: 48, nz: 48, p: 1, seed: 1}
+  - id: fem_random_2m
+    source: fem_unstructured
+    params: {n: 2000000, seed: 1, numbering: random}
+  - id: fem_lexicographic_2m
+    source: fem_unstructured
+    params: {n: 2000000, seed: 1, numbering: lexicographic}
 
 kernels: [spmv]
 
 axes:
-  format: [csr, bsr]
-  block_size: [1, 8]
+  format: [csr]
+  block_size: [1]
   spmv_algorithm: [default]
   arith: [fp64]
   reorder: [natural, rcm]
-
-constraints:
-  - when:    {format: csr}
-    require: {block_size: 1}
 
 measure:
   warmup: 20

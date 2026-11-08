@@ -36,9 +36,10 @@ slako::result_view_t run_one(const char* kernel, const slako::MatrixBundle& m,
 int main(int argc, char** argv) {
   Kokkos::ScopeGuard guard(argc, argv);
   {
+    // An unstructured FEM operator with an arbitrary numbering: a large
+    // bandwidth for RCM to bring down.
     const auto& m = slako::load_matrix_cached(
-        "s", "dg_shuffled",
-        {{"nx", "5"}, {"ny", "5"}, {"nz", "5"}, {"p", "1"}, {"seed", "3"}});
+        "f", "fem_unstructured", {{"n", "1500"}, {"seed", "3"}, {"numbering", "random"}});
 
     // The whole point of the axis: y comes back in the natural numbering, so a
     // reordered point verifies against the natural one with no special case.
@@ -58,18 +59,20 @@ int main(int argc, char** argv) {
     // BSR: the ordering is done on the graph of blocks, so blocks move whole.
     // Same y as natural, and the SAME fill ratio -- a per-row ordering would
     // have cut the dense blocks and raised it. Block sizes 8 (one block per
-    // cell) and 2 (several blocks per cell) both divide the 8 DOFs per cell.
+    // cell) and 2 (several blocks per cell) both divide the 8 DOFs per cell of
+    // a DG-Q1 operator, whose blocks are dense.
+    const auto& dg = slako::load_matrix_cached(
+        "dg", "dg_structured", {{"nx", "5"}, {"ny", "5"}, {"nz", "5"}, {"p", "1"}});
     for (int bs : {8, 2}) {
       std::map<std::string, std::string> md_nat, md_rcm;
       const auto y_nat =
-          run_one("spmv", m, slako::Reorder::Natural, &md_nat, slako::Format::Bsr, bs);
+          run_one("spmv", dg, slako::Reorder::Natural, &md_nat, slako::Format::Bsr, bs);
       const auto y_rcm =
-          run_one("spmv", m, slako::Reorder::Rcm, &md_rcm, slako::Format::Bsr, bs);
+          run_one("spmv", dg, slako::Reorder::Rcm, &md_rcm, slako::Format::Bsr, bs);
       const auto v = slako::compare(y_rcm, y_nat);
       assert(v.performed && v.rel_2norm < 1e-12);
       assert(md_rcm.at("fill_ratio") == md_nat.at("fill_ratio"));
       assert(md_rcm.at("stored_values") == md_nat.at("stored_values"));
-      assert(std::stoi(md_rcm.at("profile_bandwidth_reordered")) < m.profile_bandwidth);
     }
   }
   slako::clear_matrix_cache();

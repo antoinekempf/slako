@@ -79,11 +79,22 @@ Design, as implemented for `rcm` (CSR and BSR):
 
 A reordering only pays off when the input vector no longer fits in cache and
 the numbering scatters its accesses. On a lexicographically numbered structured
-grid the natural order is already near-optimal, which is why `dg_shuffled`
-exists (cells renumbered at random, connectivity unchanged) and why
-`experiments/rcm_reordering.yaml` is sized so that `x` exceeds a typical LLC.
-`dg_shuffled` is not an unstructured mesh: degree and block structure are those
-of the structured grid.
+grid the natural order is already near-optimal, so `dg_structured` cannot show
+it. `fem_unstructured` exists for this: the P1 stiffness matrix of the Laplacian
+on a random Delaunay tetrahedral mesh (own Bowyer-Watson implementation in
+`io/Delaunay.cpp`, no mesh-generation dependency), with a real FEM spread of node
+degrees (about 16 on average, 5 to 60 in practice) and a `numbering` parameter
+(`random` or `lexicographic`). `experiments/rcm_reordering.yaml` uses it, sized
+so that `x` exceeds the cache; on an M2 at 2 million nodes RCM gains 37-57 %,
+and 15 % at 500 000 where `x` still nearly fits.
+
+Limits of `fem_unstructured`, stated so they are not rediscovered: the operator
+is the pure-Neumann Laplacian (singular, no boundary conditions or mass term),
+fine for SpMV and ordering and unfit for a solver study; it carries one scalar
+DOF per node, hence no natural blocks (the block-level ordering of BSR is
+exercised on `dg_structured` in the tests); and the mesh covers the points'
+region only approximately near the boundary, because the Delaunay construction
+uses a finite super-tetrahedron (see `Delaunay.hpp`).
 
 ## JSON Lines, provenance on every line
 

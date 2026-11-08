@@ -32,15 +32,6 @@ MatrixBundle::host_crs_t permute_symmetric(const MatrixBundle::host_crs_t& A,
 // verifiable), only a poorer one.
 perm_t rcm_permutation(const MatrixBundle::host_crs_t& A, int block_size = 1);
 
-// Random renumbering of `n_cells` cells carrying `dofs_per_cell` contiguous
-// DOFs each: every cell moves as a block, DOF order inside a cell is kept.
-// Fisher-Yates over std::mt19937_64's raw output, NOT std::shuffle: the
-// standard leaves std::shuffle's mapping from random bits to indices
-// implementation-defined, and a "reproducible from its YAML" matrix must be the
-// same one on libstdc++ and libc++.
-perm_t shuffled_cell_permutation(ordinal_t n_cells, ordinal_t dofs_per_cell,
-                                 std::uint64_t seed);
-
 // Max |i - j| over the nonzeros of A.
 ordinal_t profile_bandwidth(const MatrixBundle::host_crs_t& A);
 

@@ -190,10 +190,12 @@ Generated and exported operators of the same configuration agree on both
 structure and SpMV timings (see docs/ARCHITECTURE.md), so a result obtained on
 one machine can be reproduced on another with no data transfer.
 
-`dg_shuffled` is the same operator with its cells renumbered at random from a
-`seed`: the arbitrary numbering a mesh generator leaves, on a known
-connectivity. It exists to give the `reorder` axis something to recover (see
-`experiments/rcm_reordering.yaml`); it is not an unstructured mesh.
+`fem_unstructured` generates the P1 finite-element Laplacian of a random Delaunay
+tetrahedral mesh from `n`, a `seed` and a `numbering` (`random` or
+`lexicographic`) -- a genuinely unstructured connectivity, still reproducible
+from the YAML alone. It is what gives the `reorder` axis something to recover
+(see `experiments/rcm_reordering.yaml`). The operator is the pure-Neumann
+Laplacian: right for SpMV and ordering, not for solver studies.
 
 V0 experiments use `dg_structured` exclusively for this reason. `matrix_market`
 exists to validate the generator against a real export (see `data/README.md`)

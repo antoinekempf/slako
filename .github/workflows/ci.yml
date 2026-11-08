@@ -41,6 +41,10 @@ jobs:
       - name: Set Kokkos install prefix
         run: echo "KOKKOS_PREFIX=$HOME/kokkos-install-${{ matrix.backend }}" >> "$GITHUB_ENV"
 
+      # PIC is required: libslako is a shared library (see CMakeLists.txt) and
+      # cannot link static Kokkos archives built without -fPIC on Linux. The
+      # cache key is bumped when the build flags change.
+      #
       # Cached by exact version: a cache hit skips both builds below
       # entirely. Miss only on the first run or a version bump in the env
       # block above.
@@ -49,7 +53,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.KOKKOS_PREFIX }}
-          key: kokkos-${{ env.KOKKOS_VERSION }}-kokkoskernels-${{ env.KOKKOSKERNELS_VERSION }}-${{ matrix.backend }}-${{ runner.os }}-v1
+          key: kokkos-${{ env.KOKKOS_VERSION }}-kokkoskernels-${{ env.KOKKOSKERNELS_VERSION }}-${{ matrix.backend }}-${{ runner.os }}-v2
 
       - name: Build Kokkos (${{ matrix.backend }})
         if: steps.cache-kokkos.outputs.cache-hit != 'true'
@@ -60,6 +64,7 @@ jobs:
             -DCMAKE_INSTALL_PREFIX="$KOKKOS_PREFIX" \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_CXX_STANDARD=20 \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
             ${{ matrix.kokkos_flags }} \
             -DKokkos_ENABLE_TESTS=OFF \
             -DKokkos_ENABLE_EXAMPLES=OFF
@@ -78,6 +83,7 @@ jobs:
             -DCMAKE_INSTALL_PREFIX="$KOKKOS_PREFIX" \
             -DCMAKE_PREFIX_PATH="$KOKKOS_PREFIX" \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
             -DKokkosKernels_ENABLE_TESTS=OFF \
             -DKokkosKernels_ENABLE_EXAMPLES=OFF \
             -DKokkosKernels_ENABLE_TPL_BLAS=OFF \

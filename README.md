@@ -45,6 +45,13 @@ yaml-cpp and nlohmann/json are fetched at configure time; they are
 implementation details of the parser and the reporter and never appear in a
 measurement.
 
+**Build Kokkos and KokkosKernels position-independent.** `libslako` is a shared
+library, so on Linux the static Kokkos archives must be compiled with
+`-DCMAKE_POSITION_INDEPENDENT_CODE=ON` (or built shared with
+`-DBUILD_SHARED_LIBS=ON`); otherwise linking fails with
+`relocation R_X86_64_TPOFF32 ... can not be used when making a shared object`.
+Pass the same flag to both Kokkos and KokkosKernels.
+
 **Build Kokkos for the machine you measure on.** A Kokkos configured without an
 architecture flag (e.g. `-DKokkos_ARCH_NATIVE=ON`, or the specific
 `Kokkos_ARCH_*` for your CPU) still works and still verifies, but its numbers

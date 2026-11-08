@@ -94,11 +94,27 @@ jobs:
             -DKokkosKernels_INST_OFFSET_SIZE_T=OFF
           cmake --build /tmp/kokkos-kernels-build -j"$(nproc)" --target install
 
+      # yaml-cpp and nlohmann/json are fetched at configure time (hash-pinned
+      # in CMakeLists.txt). Cached by the hash of that file, and configure is
+      # retried: a transient GitHub download failure on the runner should not
+      # fail a run whose code is fine.
+      - name: Cache fetched dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/fetchcontent
+          key: fetchcontent-${{ hashFiles('CMakeLists.txt') }}
+
       - name: Configure SLAKO
         run: |
-          cmake -S . -B build \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-            -DCMAKE_PREFIX_PATH="$KOKKOS_PREFIX"
+          for attempt in 1 2 3; do
+            cmake -S . -B build \
+              -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+              -DCMAKE_PREFIX_PATH="$KOKKOS_PREFIX" \
+              -DFETCHCONTENT_BASE_DIR="$HOME/fetchcontent" && exit 0
+            echo "configure failed (attempt $attempt/3), retrying in 20 s"
+            sleep 20
+          done
+          exit 1
 
       - name: Build
         run: cmake --build build -j"$(nproc)"

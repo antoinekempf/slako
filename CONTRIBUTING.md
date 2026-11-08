@@ -102,7 +102,24 @@ an axis itself is added or removed, never when a value is.
   not have to reconstruct the reasoning from the code alone, and so it does
   not have to be reconstructed again the next time the same question comes up.
 
-## License
+## License and sign-off
 
-CeCILL-B (see `LICENSE`). By submitting a change you agree it is
-licensed under the same terms.
+SLAKO is distributed under CeCILL-B (see `LICENSE`). By submitting a change you
+agree that your contribution is licensed under the same terms. You keep the
+copyright on what you write; the project asks only for the right to distribute
+it under CeCILL-B.
+
+Each commit must carry a `Signed-off-by:` line, which is your statement that
+you wrote the change (or have the right to submit it) and that you agree to the
+[Developer Certificate of Origin](https://developercertificate.org/):
+
+```bash
+git commit -s -m "your message"
+```
+
+Use your real name and an address you are happy to see in the public history.
+A pull request with unsigned commits will be asked to amend them before review
+-- `git rebase --signoff main` adds the line to a whole branch.
+
+New files start with `SPDX-License-Identifier: CeCILL-B` as their first line,
+like the existing ones.

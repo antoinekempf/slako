@@ -55,12 +55,20 @@ running on `P A P^T` produces `y` in the permuted numbering. The axis was
 present in the schema and in `run_id` before any non-trivial value existed, so
 enabling `rcm` left earlier result files joinable.
 
-Design, as implemented for `rcm` (CSR only):
+Design, as implemented for `rcm` (CSR and BSR):
 
 - `Operator::build(..., Reorder::Rcm)` computes the ordering on the host with
   `KokkosGraph::Experimental::graph_rcm` (a sequential algorithm), applies it
   to the matrix, and reports its cost as `reorder_time_s`, separately from the
   rest of setup.
+- The ordering is computed on the graph of **blocks** (one vertex per block row
+  of `block_size` rows) and expanded to rows, so a BSR block moves whole and
+  stays dense and aligned: `fill_ratio` is unchanged by the reordering. For CSR
+  `block_size` is 1 and this is the plain row graph. `graph_rcm` knows nothing
+  about blocks -- it orders whatever symmetric graph it is handed -- so the
+  block structure is entirely SLAKO's to supply. A per-row ordering of a block
+  matrix would scatter the rows of each block and defeat the format; that is
+  what this avoids.
 - Kernels keep `x` and `y` in the **natural** numbering. In `setup()` they
   permute `x` once; `run()` works entirely on the permuted vectors; `result()`
   maps `y` back. So nothing about the permutation is inside the timed region
@@ -68,9 +76,6 @@ Design, as implemented for `rcm` (CSR only):
   reordered point verifies against the natural reference with no special case.
 - The record carries `profile_bandwidth` (natural, in `matrix_stats`) and
   `profile_bandwidth_reordered`, so the before/after sits in one line.
-- BSR with `rcm` is refused. Permuting rows of a block matrix individually
-  destroys its blocks; the meaningful experiment is a *block-level* ordering,
-  which is a different feature.
 
 A reordering only pays off when the input vector no longer fits in cache and
 the numbering scatters its accesses. On a lexicographically numbered structured

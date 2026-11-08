@@ -105,6 +105,33 @@ int main(int argc, char** argv) {
     const auto sp2 = slako::shuffled_cell_permutation(5, 3, 42);
     for (int i = 0; i < 15; ++i) assert(sp(i) == sp2(i));  // same seed, same result
 
+    // --- block-level RCM moves blocks whole -------------------------------
+    // dg_shuffled Q1: 8 DOFs per cell. With block_size 8 the permutation must
+    // send each aligned group of 8 rows to an aligned group of 8, in order.
+    {
+      const std::map<std::string, std::string> bparams = {
+          {"nx", "5"}, {"ny", "5"}, {"nz", "5"}, {"p", "1"}, {"seed", "9"}};
+      const auto& bm = slako::load_matrix_cached("blk", "dg_shuffled", bparams);
+      for (int b : {8, 4, 2}) {
+        const auto bp = slako::rcm_permutation(bm.A, b);
+        assert(bp.extent(0) == static_cast<std::size_t>(bm.rows));
+        for (int I = 0; I < bm.rows / b; ++I) {
+          assert(bp(I * b) % b == 0);  // lands on a block boundary
+          for (int k = 1; k < b; ++k) assert(bp(I * b + k) == bp(I * b) + k);
+        }
+        // Still a valid permutation (permute_symmetric throws otherwise).
+        const auto pm = slako::permute_symmetric(bm.A, bp);
+        assert(pm.nnz() == bm.A.nnz());
+      }
+      bool threw = false;
+      try {
+        slako::rcm_permutation(bm.A, 7);  // 7 does not divide 1000
+      } catch (const std::runtime_error&) {
+        threw = true;
+      }
+      assert(threw);
+    }
+
     // --- dg_shuffled keeps the structure, loses the locality --------------
     const std::map<std::string, std::string> params = {
         {"nx", "6"}, {"ny", "6"}, {"nz", "6"}, {"p", "1"}, {"seed", "7"}};

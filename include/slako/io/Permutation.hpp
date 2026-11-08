@@ -21,10 +21,16 @@ MatrixBundle::host_crs_t permute_symmetric(const MatrixBundle::host_crs_t& A,
 // Reverse Cuthill-McKee ordering of A's sparsity pattern, from
 // KokkosGraph::Experimental::graph_rcm, returned as new_of_old.
 //
-// KokkosKernels documents the pattern as needing to be symmetric. A
-// non-symmetric pattern still yields a valid permutation (so the SpMV result
-// stays correct and verifiable), only a poorer one.
-perm_t rcm_permutation(const MatrixBundle::host_crs_t& A);
+// The ordering is computed on the graph of blocks of size `block_size` (vertex
+// I stands for rows I*b .. I*b+b-1; an edge I-J exists when some entry of A
+// falls in block (I, J)) and expanded to rows as i*b+k -> pi(i)*b+k. Blocks
+// therefore move whole and stay aligned. block_size = 1 is the plain row graph.
+// `block_size` must divide the row count.
+//
+// KokkosKernels documents the graph as needing to be symmetric. A non-symmetric
+// pattern still yields a valid permutation (so the SpMV result stays correct and
+// verifiable), only a poorer one.
+perm_t rcm_permutation(const MatrixBundle::host_crs_t& A, int block_size = 1);
 
 // Random renumbering of `n_cells` cells carrying `dofs_per_cell` contiguous
 // DOFs each: every cell moves as a block, DOF order inside a cell is kept.

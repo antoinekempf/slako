@@ -19,7 +19,7 @@ specific to it: any MatrixMarket operator works.
 |---|---|---|
 | format | CSR, BSR | ELLPACK, hybrid |
 | arithmetic | fp64 | fp32, mixed fp32/fp64, Ozaki splitting |
-| ordering | natural, RCM (CSR only) | nested dissection, RCM for BSR |
+| ordering | natural, RCM (on the graph of blocks for BSR) | nested dissection |
 | kernel | SpMV | SpGEMM, CG, preconditioners |
 | parallelism | single node | MPI |
 

@@ -18,10 +18,15 @@ ordinal_t Operator::num_cols() const {
 
 Operator Operator::build(const MatrixBundle& m, Format f, int block_size,
                          Reorder reorder) {
-  if (reorder == Reorder::Rcm && f != Format::Csr)
-    throw std::runtime_error(
-        "slako: reorder=rcm is only implemented for format=csr (a BSR operator "
-        "would need a block-level ordering)");
+  // Validated up front, before any heavy work, so the message names the
+  // offending configuration rather than a failure deep inside KokkosKernels.
+  if (f == Format::Csr && block_size != 1)
+    throw std::runtime_error("slako: CSR requires block_size=1 (got " +
+                             std::to_string(block_size) + ")");
+  if (f == Format::Bsr && (block_size <= 0 || m.rows % block_size != 0))
+    throw std::runtime_error("slako: block_size=" + std::to_string(block_size) +
+                             " does not divide the row count (" + std::to_string(m.rows) +
+                             ")");
 
   Operator op;
   op.format_ = f;
@@ -30,63 +35,58 @@ Operator Operator::build(const MatrixBundle& m, Format f, int block_size,
 
   Kokkos::Timer timer;
 
+  // Natural order: the bundle's matrix as is. Rcm: its symmetric permutation
+  // P A P^T, computed on the host (the ordering algorithm is sequential in
+  // KokkosKernels) and timed on its own as reorder_time_s.
+  //
+  // The ordering is computed on the graph of BLOCKS (one vertex per block row,
+  // block_size scalar rows each) and expanded to rows, so every block moves
+  // whole and stays dense and aligned: fill_ratio is the same as in natural
+  // order. For CSR, block_size is 1 and this is the ordinary scalar graph.
+  MatrixBundle::host_crs_t reordered;
+  const MatrixBundle::host_crs_t* src = &m.A;
+  if (reorder == Reorder::Rcm) {
+    Kokkos::Timer reorder_timer;
+    const perm_t perm = rcm_permutation(m.A, block_size);
+    reordered = permute_symmetric(m.A, perm);
+    src = &reordered;
+    op.reordered_bandwidth_ = profile_bandwidth(reordered);
+
+    op.new_of_old_ = Kokkos::View<ordinal_t*, exec_space>(
+        Kokkos::view_alloc("slako::new_of_old", Kokkos::WithoutInitializing),
+        perm.extent(0));
+    Kokkos::deep_copy(op.new_of_old_, perm);
+    Kokkos::fence();
+    op.reorder_time_s_ = reorder_timer.seconds();
+  }
+
+  // Host to device copy. The device CrsMatrix is built from the host views;
+  // deep_copy is explicit so the transfer sits in the timed setup phase
+  // rather than hidden inside a constructor.
+  typename crs_t::row_map_type::non_const_type rowmap(
+      Kokkos::view_alloc("rowmap", Kokkos::WithoutInitializing),
+      src->graph.row_map.extent(0));
+  typename crs_t::index_type::non_const_type entries(
+      Kokkos::view_alloc("entries", Kokkos::WithoutInitializing),
+      src->graph.entries.extent(0));
+  typename crs_t::values_type::non_const_type values(
+      Kokkos::view_alloc("values", Kokkos::WithoutInitializing), src->values.extent(0));
+
+  Kokkos::deep_copy(rowmap, src->graph.row_map);
+  Kokkos::deep_copy(entries, src->graph.entries);
+  Kokkos::deep_copy(values, src->values);
+
+  crs_t device_csr("slako::A_csr", m.rows, m.cols, m.nnz, values, rowmap, entries);
+
   if (f == Format::Csr) {
-    if (block_size != 1)
-      throw std::runtime_error("slako: CSR requires block_size=1 (got " +
-                               std::to_string(block_size) + ")");
-    // Natural order: the bundle's matrix as is. Rcm: its symmetric permutation
-    // P A P^T, computed on the host (the ordering algorithm is sequential in
-    // KokkosKernels) and timed on its own as reorder_time_s.
-    MatrixBundle::host_crs_t reordered;
-    const MatrixBundle::host_crs_t* src = &m.A;
-    if (reorder == Reorder::Rcm) {
-      Kokkos::Timer reorder_timer;
-      const perm_t perm = rcm_permutation(m.A);
-      reordered = permute_symmetric(m.A, perm);
-      src = &reordered;
-      op.reordered_bandwidth_ = profile_bandwidth(reordered);
-
-      op.new_of_old_ = Kokkos::View<ordinal_t*, exec_space>(
-          Kokkos::view_alloc("slako::new_of_old", Kokkos::WithoutInitializing),
-          perm.extent(0));
-      Kokkos::deep_copy(op.new_of_old_, perm);
-      Kokkos::fence();
-      op.reorder_time_s_ = reorder_timer.seconds();
-    }
-
-    // Host to device copy. The device CrsMatrix is built from the host views;
-    // deep_copy is explicit so the transfer sits in the timed setup phase
-    // rather than hidden inside a constructor.
-    typename crs_t::row_map_type::non_const_type rowmap(
-        Kokkos::view_alloc("rowmap", Kokkos::WithoutInitializing),
-        src->graph.row_map.extent(0));
-    typename crs_t::index_type::non_const_type entries(
-        Kokkos::view_alloc("entries", Kokkos::WithoutInitializing),
-        src->graph.entries.extent(0));
-    typename crs_t::values_type::non_const_type values(
-        Kokkos::view_alloc("values", Kokkos::WithoutInitializing), src->values.extent(0));
-
-    Kokkos::deep_copy(rowmap, src->graph.row_map);
-    Kokkos::deep_copy(entries, src->graph.entries);
-    Kokkos::deep_copy(values, src->values);
-
-    op.csr_ = crs_t("slako::A_csr", m.rows, m.cols, m.nnz, values, rowmap, entries);
+    op.csr_ = device_csr;
     op.stored_values_ = static_cast<double>(m.nnz);
     op.fill_ratio_ = 1.0;
   } else {
-    // BsrMatrix requires the block dimension to divide the row count. Checked
-    // here rather than left to fail deep inside KokkosKernels, where the
-    // message would say nothing about the offending configuration.
-    if (block_size <= 0 || m.rows % block_size != 0)
-      throw std::runtime_error("slako: block_size=" + std::to_string(block_size) +
-                               " does not divide the row count (" +
-                               std::to_string(m.rows) + ")");
-
-    // Goes through an intermediate device CSR: the KokkosKernels BSR
-    // conversion starts from a CrsMatrix. The cost of that detour is counted
-    // in conversion_time_s, so it is visible rather than concealed.
-    Operator tmp = build(m, Format::Csr, 1);
-    op.bsr_ = bsr_t(tmp.csr_, block_size);
+    // The KokkosKernels BSR conversion starts from a CrsMatrix, so BSR goes
+    // through the device CSR above. The cost of that detour is counted in
+    // conversion_time_s, so it is visible rather than concealed.
+    op.bsr_ = bsr_t(device_csr, block_size);
 
     // BsrMatrix::nnz() counts BLOCKS, not stored scalars. Traffic is computed
     // on scalars -- blocks * b^2, structural zeros included -- since that is

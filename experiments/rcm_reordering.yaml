@@ -1,4 +1,8 @@
-# Reverse Cuthill-McKee reordering on a DG operator, CSR only.
+# Reverse Cuthill-McKee reordering on a DG operator, CSR and BSR.
+#
+# For BSR the ordering is computed on the graph of blocks, so each 8x8 block
+# (one DG-Q1 cell) moves whole and stays dense: fill_ratio is 1.0 before and
+# after, which the records let you check.
 #
 # Two operators with the same connectivity and the same sparsity statistics:
 #   - dg_structured: cells numbered lexicographically. Already close to a
@@ -25,8 +29,8 @@ schema: slako/experiment/v1
 name: rcm_reordering
 
 description: >
-  CSR SpMV on a DG-Q1 operator, natural versus reverse Cuthill-McKee ordering,
-  on a lexicographic and on a randomly numbered grid.
+  CSR and BSR SpMV on a DG-Q1 operator, natural versus reverse Cuthill-McKee
+  ordering, on a lexicographic and on a randomly numbered grid.
 
 matrices:
   - id: structured_q1_48
@@ -39,11 +43,15 @@ matrices:
 kernels: [spmv]
 
 axes:
-  format: [csr]
-  block_size: [1]
+  format: [csr, bsr]
+  block_size: [1, 8]
   spmv_algorithm: [default]
   arith: [fp64]
   reorder: [natural, rcm]
+
+constraints:
+  - when:    {format: csr}
+    require: {block_size: 1}
 
 measure:
   warmup: 20

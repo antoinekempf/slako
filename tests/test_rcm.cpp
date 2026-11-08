@@ -55,14 +55,22 @@ int main(int argc, char** argv) {
       assert(std::stoi(md_rcm.at("profile_bandwidth_reordered")) < m.profile_bandwidth);
     }
 
-    // BSR + rcm is refused with a clear message, not silently run unordered.
-    bool threw = false;
-    try {
-      run_one("spmv", m, slako::Reorder::Rcm, nullptr, slako::Format::Bsr, 8);
-    } catch (const std::runtime_error& e) {
-      threw = std::string(e.what()).find("csr") != std::string::npos;
+    // BSR: the ordering is done on the graph of blocks, so blocks move whole.
+    // Same y as natural, and the SAME fill ratio -- a per-row ordering would
+    // have cut the dense blocks and raised it. Block sizes 8 (one block per
+    // cell) and 2 (several blocks per cell) both divide the 8 DOFs per cell.
+    for (int bs : {8, 2}) {
+      std::map<std::string, std::string> md_nat, md_rcm;
+      const auto y_nat =
+          run_one("spmv", m, slako::Reorder::Natural, &md_nat, slako::Format::Bsr, bs);
+      const auto y_rcm =
+          run_one("spmv", m, slako::Reorder::Rcm, &md_rcm, slako::Format::Bsr, bs);
+      const auto v = slako::compare(y_rcm, y_nat);
+      assert(v.performed && v.rel_2norm < 1e-12);
+      assert(md_rcm.at("fill_ratio") == md_nat.at("fill_ratio"));
+      assert(md_rcm.at("stored_values") == md_nat.at("stored_values"));
+      assert(std::stoi(md_rcm.at("profile_bandwidth_reordered")) < m.profile_bandwidth);
     }
-    assert(threw);
   }
   slako::clear_matrix_cache();
   std::cout << "rcm: ok\n";

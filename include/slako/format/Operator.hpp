@@ -41,10 +41,11 @@ class Operator {
   // to the setup phase, never to the kernel measurement.
   //
   // With Reorder::Rcm the operator is B = P A P^T for a reverse Cuthill-McKee
-  // permutation P, CSR only (a BSR operator would need a block-level ordering,
-  // a different experiment; asking for it throws). The permutation is part of
-  // setup: its cost is in conversion_time_s() and, separately, in
-  // reorder_time_s().
+  // permutation P of the graph of BLOCKS (block_size rows per vertex; for CSR,
+  // block_size is 1 and that is the ordinary row graph). Each block moves
+  // whole, so a BSR operator keeps its dense blocks and its fill_ratio. The
+  // ordering cost is part of setup: it is in conversion_time_s() and,
+  // separately, in reorder_time_s().
   static Operator build(const MatrixBundle&, Format, int block_size,
                         Reorder reorder = Reorder::Natural);
 

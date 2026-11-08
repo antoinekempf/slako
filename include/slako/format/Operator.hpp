@@ -26,7 +26,7 @@ class Operator {
   using device_t = Kokkos::Device<exec_space, exec_space::memory_space>;
 
   using crs_t = KokkosSparse::CrsMatrix<scalar_t, ordinal_t, device_t, void, size_type>;
-  // Experimental namespace as of KokkosKernels 5.2.1: the BSR API is not yet
+  // Experimental namespace as of KokkosKernels 5.2.2: the BSR API is not yet
   // stabilised upstream. The alias is confined here, so a namespace move in a
   // later version touches one line of the project.
   using bsr_t = KokkosSparse::Experimental::BsrMatrix<scalar_t, ordinal_t, device_t, void,

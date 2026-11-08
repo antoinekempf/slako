@@ -6,12 +6,13 @@ schema: slako/experiment/v1
 name: v0_dg_diffusion_spmv
 
 description: >
-  CSR vs BSR SpMV throughput on DG discretizations of the neutron diffusion
-  equation, across block size and KokkosKernels spmv algorithm.
+  CSR vs BSR SpMV throughput on a DG-Q3 discretization of the neutron
+  diffusion equation, across block size.
 
-# Two matrices identical in structure, one fitting in LLC and one not: the pair
-# measures the cache/memory regime itself, which is the context most published
-# SpMV numbers omit. See data/README.md.
+# A single generated DG-Q3 operator on a 16^3 grid (64 DOFs per cell, 262 144
+# rows). To measure the cache/memory regime itself, add a second entry with the
+# same structure at a different grid size and compare `working_set_bytes`
+# against `llc_bytes` in the records. See data/README.md.
 matrices:
   - id: gen_q3_16
     source: dg_structured
@@ -22,9 +23,9 @@ kernels: [spmv]
 
 axes:
   format: [csr, bsr]
-  # 8 DOFs per cell (Q1, (p+1)^3) and full cell-to-cell blocks: the fill ratio
-  # is 1.0 for every divisor of 8. This axis therefore varies block size alone,
-  # at constant fill -- one variable moves.
+  # 64 DOFs per cell (Q3, (p+1)^3) and full cell-to-cell blocks: the fill ratio
+  # is 1.0 for every divisor of 64. This axis therefore varies block size
+  # alone, at constant fill -- one variable moves.
   block_size: [1, 2, 4, 8, 16, 32, 64]
   spmv_algorithm: [default]
   # Frozen to a single value in V0. The axis exists so that adding "rcm" or

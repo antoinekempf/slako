@@ -12,7 +12,7 @@ namespace {
 // MatrixMarket parser, but the call is confined to this single file so a
 // breakage touches one point of the project.
 //
-// Checked against KokkosKernels 5.2.1:
+// Checked against KokkosKernels 5.2.2:
 //   template <typename crsMat_t>
 //   crsMat_t KokkosSparse::Impl::read_kokkos_crst_matrix(const char* filename);
 class MatrixMarketSource final : public MatrixSource {

@@ -23,6 +23,15 @@ specific to it: any MatrixMarket operator works.
 | kernel | SpMV | SpGEMM, CG, preconditioners |
 | parallelism | single node | MPI |
 
+Kernels registered today: `spmv` (KokkosKernels, CSR and BSR) and `spmv_simd`
+(a hand-rolled `Kokkos::simd` CSR SpMV, to compare against it).
+
+**Platforms.** Linux is the target (x86_64 and aarch64, workstation or
+cluster). Validated execution spaces: Serial and OpenMP. GPU backends (CUDA,
+HIP, SYCL) are not tested; `spmv_simd` in particular is host-only. macOS builds
+and runs but is a development platform: some provenance fields
+(`cpu_model`, `llc_bytes`) may be reported as unknown there.
+
 Axes frozen to a single value are still present in the schema, in the `run_id`
 and in every record. Enabling a new value later does not change the result
 format, so results archived today stay joinable with results produced next year.
@@ -35,6 +44,29 @@ format, so results archived today stay joinable with results produced next year.
 yaml-cpp and nlohmann/json are fetched at configure time; they are
 implementation details of the parser and the reporter and never appear in a
 measurement.
+
+**Build Kokkos for the machine you measure on.** A Kokkos configured without an
+architecture flag (e.g. `-DKokkos_ARCH_NATIVE=ON`, or the specific
+`Kokkos_ARCH_*` for your CPU) still works and still verifies, but its numbers
+describe a generic build, and `spmv_simd` silently degrades to a scalar loop
+(`simd_width: 1` in the record). Kokkos and KokkosKernels versions, and the
+exec space, are recorded in every line, so a result states what it was
+measured against.
+
+**Offline machines (cluster login or compute nodes).** The two fetched
+dependencies need network access at configure time. Download their release
+tarballs once (URLs and hashes are in `CMakeLists.txt`), then point CMake at
+them:
+
+```bash
+cmake -S . -B build \
+  -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
+  -DFETCHCONTENT_SOURCE_DIR_YAML-CPP=/path/to/yaml-cpp-0.8.0 \
+  -DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=/path/to/json
+```
+
+or set `FETCHCONTENT_BASE_DIR` to a shared directory populated from a machine
+that has network access.
 
 ## Quick start
 

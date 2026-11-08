@@ -103,7 +103,7 @@ pattern.
 - The MatrixMarket reader lives in `KokkosSparse::Impl` — not a stable API. It
   is worth using rather than reimplementing, but it is isolated behind
   `MatrixSource` so a breakage touches one file.
-- `BsrMatrix` is in `KokkosSparse::Experimental` as of 5.2.1: the API may move.
+- `BsrMatrix` is in `KokkosSparse::Experimental` as of 5.2.2: the API may move.
   The alias is confined to `Operator.hpp`.
 - `BsrMatrix::nnz()` returns the number of *blocks*, not stored scalars.
   `Operator::build` multiplies by `b²`; a unit test asserts `fill_ratio == 1.0`
@@ -116,7 +116,8 @@ pattern.
   absent on other libcs (macOS's, for one). Guarded behind `#ifdef`; on a libc
   where it is missing, `llc_bytes` reports 0 (already the documented value for
   "undeterminable") and the flush buffer falls back to its fixed 256 MiB
-  default. Development happens on Linux; this keeps a non-Linux build compiling
+  default. Linux (x86_64 and aarch64) is the target platform; macOS is
+  supported for development only, so this keeps a non-Linux build compiling
   rather than promising cache-size detection it cannot deliver there.
 
 ## Extension points not yet used

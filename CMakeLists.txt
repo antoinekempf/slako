@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: BSD-3-Clause
+# SPDX-License-Identifier: CeCILL-B
 cmake_minimum_required(VERSION 3.23)
 project(slako
   VERSION 0.1.0

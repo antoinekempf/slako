@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: CeCILL-B
 #include <slako/io/MatrixBundle.hpp>
 
 #include <algorithm>

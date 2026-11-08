@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: CeCILL-B
 #pragma once
 #include <map>
 #include <string>

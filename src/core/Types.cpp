@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: CeCILL-B
 #include <slako/core/Types.hpp>
 
 #include <algorithm>

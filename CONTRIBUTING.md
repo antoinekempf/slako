@@ -104,5 +104,5 @@ an axis itself is added or removed, never when a value is.
 
 ## License
 
-BSD-3-Clause (see `LICENSE`). By submitting a change you agree it is
+CeCILL-B (see `LICENSE`). By submitting a change you agree it is
 licensed under the same terms.

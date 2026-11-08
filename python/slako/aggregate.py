@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: BSD-3-Clause
+# SPDX-License-Identifier: CeCILL-B
 """Load and compare SLAKO JSONL result files.
 
 This is deliberately thin: the C++ engine already computes every derived

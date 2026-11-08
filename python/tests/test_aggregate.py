@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: BSD-3-Clause
+# SPDX-License-Identifier: CeCILL-B
 """Smoke test against a synthetic JSONL built from the exact record schema
 produced by src/engine/Reporter.cpp (`to_json`), so it drifts if that schema
 does -- there is no C++ test matrix behind this, only this fixture.

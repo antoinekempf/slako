@@ -178,4 +178,6 @@ kernel/matrix source/axis value, and the build/format/test loop.
 
 ## License
 
-BSD-3-Clause, matching the Kokkos ecosystem.
+CeCILL-B (see `LICENSE`), a permissive free-software licence from CEA, CNRS and Inria.
+Kokkos and KokkosKernels are Apache-2.0 with LLVM exception; they are installed
+externally and not redistributed here.

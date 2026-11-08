@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: CeCILL-B
 #include <slako/core/Provenance.hpp>
 
 #include <unistd.h>

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: CeCILL-B
 #include <slako/kernels/SpmvKernel.hpp>
 
 #include <Kokkos_Random.hpp>

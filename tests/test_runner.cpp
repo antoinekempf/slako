@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: CeCILL-B
 // build_context() is kept out of Runner specifically so it is testable
 // without running a kernel (see engine/Runner.hpp) -- this is that test.
 #include <cassert>

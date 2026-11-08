@@ -24,13 +24,17 @@ class SpmvKernel final : public Kernel {
   void setup(const RunContext&) override;
   void run() override;
   Cost cost() const override { return cost_; }
-  result_view_t result() const override { return y_; }
+  result_view_t result() const override;
   std::map<std::string, std::string> metadata() const override;
 
  private:
   RunContext ctx_;
   Operator op_;
+  // x_ and y_ are always in the matrix's natural numbering. For a reordered
+  // operator, run() works on xp_/yp_ (permuted, filled in setup()) and result()
+  // maps yp_ back into y_, outside the timed region.
   vec_t x_, y_;
+  vec_t xp_, yp_;
   Cost cost_;
 
   // Handles cache the TPL setup and carry the algorithm choice. They are built

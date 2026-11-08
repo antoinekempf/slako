@@ -13,7 +13,7 @@ enum class Format { Csr, Bsr };
 
 enum class Arith { Fp64 };
 
-enum class Reorder { Natural };
+enum class Reorder { Natural, Rcm };
 
 enum class SpmvAlgo { Default, FastSetup, Native, NativeMergePath };
 

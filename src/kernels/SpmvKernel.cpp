@@ -31,7 +31,7 @@ KokkosSparse::SPMVAlgorithm to_kk_algo(SpmvAlgo a) {
 
 void SpmvKernel::setup(const RunContext& ctx) {
   ctx_ = ctx;
-  op_ = Operator::build(*ctx.matrix, ctx.format, ctx.block_size);
+  op_ = Operator::build(*ctx.matrix, ctx.format, ctx.block_size, ctx.reorder);
 
   x_ = vec_t(Kokkos::view_alloc("slako::x", Kokkos::WithoutInitializing), op_.num_cols());
   y_ = vec_t(Kokkos::view_alloc("slako::y", Kokkos::WithoutInitializing), op_.num_rows());
@@ -42,6 +42,15 @@ void SpmvKernel::setup(const RunContext& ctx) {
   Kokkos::Random_XorShift64_Pool<exec_space> pool(ctx.seed);
   Kokkos::fill_random(x_, pool, scalar_t{-1}, scalar_t{1});
   Kokkos::deep_copy(y_, scalar_t{0});
+
+  if (op_.reorder() != Reorder::Natural) {
+    xp_ = vec_t(Kokkos::view_alloc("slako::x_perm", Kokkos::WithoutInitializing),
+                op_.num_cols());
+    yp_ = vec_t(Kokkos::view_alloc("slako::y_perm", Kokkos::WithoutInitializing),
+                op_.num_rows());
+    op_.to_permuted(x_, xp_);
+    Kokkos::deep_copy(yp_, scalar_t{0});
+  }
 
   using csr_handle_t =
       KokkosSparse::SPMVHandle<exec_space, Operator::crs_t, vec_t, vec_t>;
@@ -68,17 +77,28 @@ void SpmvKernel::run() {
   //
   // The handle is passed by pointer (see the overload in
   // KokkosSparse_spmv.hpp): .get() on the unique_ptr, no dereference.
+  const bool permuted = op_.reorder() != Reorder::Natural;
+  const vec_t x = permuted ? xp_ : x_;
+  const vec_t y = permuted ? yp_ : y_;
   if (ctx_.format == Format::Csr)
-    KokkosSparse::spmv(h_csr_.get(), "N", scalar_t{1}, op_.csr(), x_, scalar_t{0}, y_);
+    KokkosSparse::spmv(h_csr_.get(), "N", scalar_t{1}, op_.csr(), x, scalar_t{0}, y);
   else
-    KokkosSparse::spmv(h_bsr_.get(), "N", scalar_t{1}, op_.bsr(), x_, scalar_t{0}, y_);
+    KokkosSparse::spmv(h_bsr_.get(), "N", scalar_t{1}, op_.bsr(), x, scalar_t{0}, y);
+}
+
+result_view_t SpmvKernel::result() const {
+  if (op_.reorder() != Reorder::Natural) op_.from_permuted(yp_, y_);
+  return y_;
 }
 
 std::map<std::string, std::string> SpmvKernel::metadata() const {
-  return {{"conversion_time_s", std::to_string(op_.conversion_time_s())},
-          {"fill_ratio", std::to_string(op_.fill_ratio())},
-          {"stored_values", std::to_string(op_.stored_values())},
-          {"seed", std::to_string(ctx_.seed)}};
+  std::map<std::string, std::string> m = {
+      {"conversion_time_s", std::to_string(op_.conversion_time_s())},
+      {"fill_ratio", std::to_string(op_.fill_ratio())},
+      {"stored_values", std::to_string(op_.stored_values())},
+      {"seed", std::to_string(ctx_.seed)}};
+  for (const auto& kv : op_.reorder_metadata()) m.insert(kv);
+  return m;
 }
 
 SLAKO_REGISTER(KernelRegistry, "spmv", "y <- A*x",

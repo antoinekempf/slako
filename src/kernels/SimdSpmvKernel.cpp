@@ -39,7 +39,7 @@ void SimdSpmvKernel::setup(const RunContext& ctx) {
         "block-SIMD variant is future work -- see SimdSpmvKernel.hpp)");
 
   ctx_ = ctx;
-  op_ = Operator::build(*ctx.matrix, Format::Csr, 1);
+  op_ = Operator::build(*ctx.matrix, Format::Csr, 1, ctx.reorder);
 
   x_ = vec_t(Kokkos::view_alloc("slako::x_simd", Kokkos::WithoutInitializing),
              op_.num_cols());
@@ -51,6 +51,15 @@ void SimdSpmvKernel::setup(const RunContext& ctx) {
   Kokkos::fill_random(x_, pool, scalar_t{-1}, scalar_t{1});
   Kokkos::deep_copy(y_, scalar_t{0});
 
+  if (op_.reorder() != Reorder::Natural) {
+    xp_ = vec_t(Kokkos::view_alloc("slako::x_simd_perm", Kokkos::WithoutInitializing),
+                op_.num_cols());
+    yp_ = vec_t(Kokkos::view_alloc("slako::y_simd_perm", Kokkos::WithoutInitializing),
+                op_.num_rows());
+    op_.to_permuted(x_, xp_);
+    Kokkos::deep_copy(yp_, scalar_t{0});
+  }
+
   cost_ = op_.spmv_cost(*ctx.matrix);
   Kokkos::fence();
 }
@@ -59,8 +68,9 @@ void SimdSpmvKernel::run() {
   const auto row_map = op_.csr().graph.row_map;
   const auto entries = op_.csr().graph.entries;
   const auto values = op_.csr().values;
-  const auto x = x_;
-  const auto y = y_;
+  const bool permuted = op_.reorder() != Reorder::Natural;
+  const auto x = permuted ? xp_ : x_;
+  const auto y = permuted ? yp_ : y_;
   const ordinal_t rows = op_.num_rows();
   const int width = kSimdWidth;
 
@@ -90,10 +100,18 @@ void SimdSpmvKernel::run() {
       });
 }
 
+result_view_t SimdSpmvKernel::result() const {
+  if (op_.reorder() != Reorder::Natural) op_.from_permuted(yp_, y_);
+  return y_;
+}
+
 std::map<std::string, std::string> SimdSpmvKernel::metadata() const {
-  return {{"simd_width", std::to_string(kSimdWidth)},
-          {"conversion_time_s", std::to_string(op_.conversion_time_s())},
-          {"seed", std::to_string(ctx_.seed)}};
+  std::map<std::string, std::string> m = {
+      {"simd_width", std::to_string(kSimdWidth)},
+      {"conversion_time_s", std::to_string(op_.conversion_time_s())},
+      {"seed", std::to_string(ctx_.seed)}};
+  for (const auto& kv : op_.reorder_metadata()) m.insert(kv);
+  return m;
 }
 
 SLAKO_REGISTER(KernelRegistry, "spmv_simd",

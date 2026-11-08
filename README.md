@@ -19,7 +19,7 @@ specific to it: any MatrixMarket operator works.
 |---|---|---|
 | format | CSR, BSR | ELLPACK, hybrid |
 | arithmetic | fp64 | fp32, mixed fp32/fp64, Ozaki splitting |
-| ordering | natural | RCM, nested dissection |
+| ordering | natural, RCM (CSR only) | nested dissection, RCM for BSR |
 | kernel | SpMV | SpGEMM, CG, preconditioners |
 | parallelism | single node | MPI |
 
@@ -189,6 +189,11 @@ its YAML file:
 Generated and exported operators of the same configuration agree on both
 structure and SpMV timings (see docs/ARCHITECTURE.md), so a result obtained on
 one machine can be reproduced on another with no data transfer.
+
+`dg_shuffled` is the same operator with its cells renumbered at random from a
+`seed`: the arbitrary numbering a mesh generator leaves, on a known
+connectivity. It exists to give the `reorder` axis something to recover (see
+`experiments/rcm_reordering.yaml`); it is not an unstructured mesh.
 
 V0 experiments use `dg_structured` exclusively for this reason. `matrix_market`
 exists to validate the generator against a real export (see `data/README.md`)

@@ -84,6 +84,8 @@ add_library(slako SHARED
   src/io/MatrixBundle.cpp
   src/io/MatrixMarketSource.cpp
   src/io/DgStructuredSource.cpp
+  src/io/DgShuffledSource.cpp
+  src/io/Permutation.cpp
   src/format/Operator.cpp
   src/kernels/Kernel.cpp
   src/kernels/SpmvKernel.cpp

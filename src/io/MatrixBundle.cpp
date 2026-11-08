@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: CeCILL-B
 #include <slako/io/MatrixBundle.hpp>
 
+#include <slako/io/Permutation.hpp>
+
 #include <algorithm>
 #include <cstdlib>
 #include <limits>
@@ -14,11 +16,9 @@ void MatrixBundle::compute_stats() {
   nnz = static_cast<size_type>(A.nnz());
 
   const auto row_map = A.graph.row_map;
-  const auto entries = A.graph.entries;
 
   nnz_per_row_min = std::numeric_limits<ordinal_t>::max();
   nnz_per_row_max = 0;
-  profile_bandwidth = 0;
 
   for (ordinal_t i = 0; i < rows; ++i) {
     const auto begin = row_map(i);
@@ -26,10 +26,8 @@ void MatrixBundle::compute_stats() {
     const auto count = static_cast<ordinal_t>(end - begin);
     nnz_per_row_min = std::min(nnz_per_row_min, count);
     nnz_per_row_max = std::max(nnz_per_row_max, count);
-    for (auto k = begin; k < end; ++k)
-      profile_bandwidth =
-          std::max(profile_bandwidth, static_cast<ordinal_t>(std::abs(i - entries(k))));
   }
+  profile_bandwidth = slako::profile_bandwidth(A);
   if (rows == 0) nnz_per_row_min = 0;
   nnz_per_row_mean = rows ? static_cast<double>(nnz) / rows : 0.0;
 

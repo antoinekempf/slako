@@ -133,6 +133,7 @@ jobs:
           export OMP_NUM_THREADS=2 OMP_PROC_BIND=spread OMP_PLACES=threads
           ./build/slako_engine env
           ./build/slako_engine validate experiments/v0_spmv.yaml
+          ./build/slako_engine validate experiments/rcm_reordering.yaml
           ./build/slako_engine run experiments/v0_spmv.yaml
 
   python:

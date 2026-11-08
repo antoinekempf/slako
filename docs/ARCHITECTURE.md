@@ -48,15 +48,37 @@ using a device-side relative 2-norm, and the reference must itself be part of
 the sweep or `validate()` refuses the file. The failure mode being defended
 against is a fast wrong kernel — the most damaging thing to publish.
 
-## Why the reordering axis is frozen rather than absent
+## Reordering: kernels keep the natural numbering at the edges
 
-Reordering is the only axis that breaks direct vector comparison: `y` comes
-back permuted, so verification must carry the permutation and undo it. That is
-the first real complication of the pipeline, and it belongs after the
-measurement loop is known to be correct. The axis is nevertheless present in
-the schema and in `run_id`, so enabling `rcm` later leaves earlier result files
-joinable. `profile_bandwidth` is computed today for the same reason: when RCM
-lands, the before/after comparison already exists on archived runs.
+Reordering is the only axis that breaks direct vector comparison: a kernel
+running on `P A P^T` produces `y` in the permuted numbering. The axis was
+present in the schema and in `run_id` before any non-trivial value existed, so
+enabling `rcm` left earlier result files joinable.
+
+Design, as implemented for `rcm` (CSR only):
+
+- `Operator::build(..., Reorder::Rcm)` computes the ordering on the host with
+  `KokkosGraph::Experimental::graph_rcm` (a sequential algorithm), applies it
+  to the matrix, and reports its cost as `reorder_time_s`, separately from the
+  rest of setup.
+- Kernels keep `x` and `y` in the **natural** numbering. In `setup()` they
+  permute `x` once; `run()` works entirely on the permuted vectors; `result()`
+  maps `y` back. So nothing about the permutation is inside the timed region
+  (an application that reorders pays for it once, not per SpMV), and a
+  reordered point verifies against the natural reference with no special case.
+- The record carries `profile_bandwidth` (natural, in `matrix_stats`) and
+  `profile_bandwidth_reordered`, so the before/after sits in one line.
+- BSR with `rcm` is refused. Permuting rows of a block matrix individually
+  destroys its blocks; the meaningful experiment is a *block-level* ordering,
+  which is a different feature.
+
+A reordering only pays off when the input vector no longer fits in cache and
+the numbering scatters its accesses. On a lexicographically numbered structured
+grid the natural order is already near-optimal, which is why `dg_shuffled`
+exists (cells renumbered at random, connectivity unchanged) and why
+`experiments/rcm_reordering.yaml` is sized so that `x` exceeds a typical LLC.
+`dg_shuffled` is not an unstructured mesh: degree and block structure are those
+of the structured grid.
 
 ## JSON Lines, provenance on every line
 

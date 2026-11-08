@@ -25,7 +25,8 @@ const std::map<Arith, std::string>& table() {
 
 template <>
 const std::map<Reorder, std::string>& table() {
-  static const std::map<Reorder, std::string> t{{Reorder::Natural, "natural"}};
+  static const std::map<Reorder, std::string> t{{Reorder::Natural, "natural"},
+                                                {Reorder::Rcm, "rcm"}};
   return t;
 }
 

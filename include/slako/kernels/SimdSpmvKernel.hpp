@@ -45,13 +45,16 @@ class SimdSpmvKernel final : public Kernel {
   void setup(const RunContext&) override;
   void run() override;
   Cost cost() const override { return cost_; }
-  result_view_t result() const override { return y_; }
+  result_view_t result() const override;
   std::map<std::string, std::string> metadata() const override;
 
  private:
   RunContext ctx_;
   Operator op_;
+  // Same convention as SpmvKernel: x_/y_ natural, xp_/yp_ used by run() when
+  // the operator is reordered.
   vec_t x_, y_;
+  vec_t xp_, yp_;
   Cost cost_;
 };
 

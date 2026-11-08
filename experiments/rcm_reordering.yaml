@@ -1,0 +1,65 @@
+# Reverse Cuthill-McKee reordering on a DG operator, CSR only.
+#
+# Two operators with the same connectivity and the same sparsity statistics:
+#   - dg_structured: cells numbered lexicographically. Already close to a
+#     bandwidth-optimal order, so RCM is expected to change little: this is the
+#     control.
+#   - dg_shuffled:   the same operator with cells renumbered at random, the way a
+#     mesh generator's arbitrary numbering would leave them. RCM has something
+#     to recover here.
+# Only the numbering differs, so any difference between the two natural points
+# is the cost of a bad numbering, and the difference natural -> rcm on the
+# shuffled operator is what a reordering buys.
+#
+# Size matters: the numbering only costs something once the input vector `x` no
+# longer fits in cache. 48^3 cells of DG-Q1 is 884 736 rows, so `x` is ~7 MB;
+# on a smaller grid (for instance DG-Q2 at 16^3, x ~ 0.9 MB) all four points
+# measure the same, which is a true statement about that size and not a defect
+# of the reordering. Compare `working_set_bytes` and `llc_bytes` in the records,
+# and grow the grid if `x` fits in your last-level cache.
+#
+# Not an unstructured mesh: connectivity is still the 6-face hexahedral stencil
+# (see src/io/DgShuffledSource.cpp). Read `profile_bandwidth` and
+# `profile_bandwidth_reordered` in the records next to the timings.
+schema: slako/experiment/v1
+name: rcm_reordering
+
+description: >
+  CSR SpMV on a DG-Q1 operator, natural versus reverse Cuthill-McKee ordering,
+  on a lexicographic and on a randomly numbered grid.
+
+matrices:
+  - id: structured_q1_48
+    source: dg_structured
+    params: {nx: 48, ny: 48, nz: 48, p: 1}
+  - id: shuffled_q1_48
+    source: dg_shuffled
+    params: {nx: 48, ny: 48, nz: 48, p: 1, seed: 1}
+
+kernels: [spmv]
+
+axes:
+  format: [csr]
+  block_size: [1]
+  spmv_algorithm: [default]
+  arith: [fp64]
+  reorder: [natural, rcm]
+
+measure:
+  warmup: 20
+  repetitions: 100
+  min_time_s: 0.5
+  timeout_s: 120
+  statistic: median
+  flush_cache: false
+
+# Each reordered point is checked against the natural one of the same matrix:
+# kernels hand back y in the natural numbering.
+verify:
+  enabled: true
+  reference: {format: csr, block_size: 1, spmv_algorithm: default,
+              arith: fp64, reorder: natural}
+  rel_2norm_tol: 1.0e-12
+
+output:
+  dir: results

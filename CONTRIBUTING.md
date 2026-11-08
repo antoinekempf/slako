@@ -97,6 +97,10 @@ an axis itself is added or removed, never when a value is.
 - A new kernel or matrix source needs a registration test in the style of
   `tests/test_core.cpp`'s `DummyRegistry` fixture at minimum; a numerical one
   where the kernel's correctness isn't otherwise obvious.
+- Update the docs a user reads when behaviour changes (`README.md`,
+  `docs/EXPERIMENTS.md`, `docs/RESULTS.md`) and add a line to `CHANGELOG.md` for
+  anything a user would notice. A new matrix source or kernel belongs in
+  `docs/EXPERIMENTS.md` and `docs/RESULTS.md`'s tables.
 - Point to `docs/ARCHITECTURE.md` in the PR description for any decision that
   is not obvious from the diff itself -- that file exists so a reviewer does
   not have to reconstruct the reasoning from the code alone, and so it does

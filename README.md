@@ -39,31 +39,70 @@ format, so results archived today stay joinable with results produced next year.
 ## Requirements
 
 - CMake >= 3.23 and a C++20 compiler (Kokkos 5.x requires C++20)
-- Kokkos and KokkosKernels >= 5.2, **installed externally**
+- Kokkos and KokkosKernels >= 5.2, **installed** (not only built) **externally**
+- Python 3.9+ with pandas, only for the optional analysis package
 
 yaml-cpp and nlohmann/json are fetched at configure time; they are
 implementation details of the parser and the reporter and never appear in a
-measurement.
+measurement. See "Offline machines" below if your build host has no network.
 
-**Build Kokkos and KokkosKernels position-independent.** `libslako` is a shared
-library, so on Linux the static Kokkos archives must be compiled with
-`-DCMAKE_POSITION_INDEPENDENT_CODE=ON` (or built shared with
-`-DBUILD_SHARED_LIBS=ON`); otherwise linking fails with
-`relocation R_X86_64_TPOFF32 ... can not be used when making a shared object`.
-Pass the same flag to both Kokkos and KokkosKernels.
+### Building Kokkos and KokkosKernels
 
-**Build Kokkos for the machine you measure on.** A Kokkos configured without an
-architecture flag (e.g. `-DKokkos_ARCH_NATIVE=ON`, or the specific
-`Kokkos_ARCH_*` for your CPU) still works and still verifies, but its numbers
-describe a generic build, and `spmv_simd` silently degrades to a scalar loop
-(`simd_width: 1` in the record). Kokkos and KokkosKernels versions, and the
-exec space, are recorded in every line, so a result states what it was
-measured against.
+SLAKO measures *your* Kokkos, so it does not ship one. These commands are the
+ones used by the CI (Kokkos and KokkosKernels 5.2.2, Linux x86_64, gcc), plus an
+architecture flag. Adapt the prefix and the backends:
 
-**Offline machines (cluster login or compute nodes).** The two fetched
-dependencies need network access at configure time. Download their release
-tarballs once (URLs and hashes are in `CMakeLists.txt`), then point CMake at
-them:
+```bash
+PREFIX=$HOME/kokkos-install
+
+git clone --depth 1 --branch 5.2.2 https://github.com/kokkos/kokkos.git
+cmake -S kokkos -B kokkos-build \
+  -DCMAKE_INSTALL_PREFIX=$PREFIX -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_CXX_STANDARD=20 -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+  -DKokkos_ARCH_NATIVE=ON \
+  -DKokkos_ENABLE_SERIAL=ON -DKokkos_ENABLE_OPENMP=ON \
+  -DKokkos_ENABLE_TESTS=OFF -DKokkos_ENABLE_EXAMPLES=OFF
+cmake --build kokkos-build -j --target install
+
+git clone --depth 1 --branch 5.2.2 https://github.com/kokkos/kokkos-kernels.git
+cmake -S kokkos-kernels -B kokkos-kernels-build \
+  -DCMAKE_INSTALL_PREFIX=$PREFIX -DCMAKE_PREFIX_PATH=$PREFIX \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+  -DKokkosKernels_ENABLE_TESTS=OFF -DKokkosKernels_ENABLE_EXAMPLES=OFF \
+  -DKokkosKernels_ENABLE_TPL_BLAS=OFF -DKokkosKernels_ENABLE_TPL_LAPACK=OFF \
+  -DKokkosKernels_INST_DOUBLE=ON -DKokkosKernels_INST_FLOAT=OFF \
+  -DKokkosKernels_INST_COMPLEX_DOUBLE=OFF -DKokkosKernels_INST_COMPLEX_FLOAT=OFF \
+  -DKokkosKernels_INST_ORDINAL_INT=ON -DKokkosKernels_INST_ORDINAL_INT64_T=OFF \
+  -DKokkosKernels_INST_OFFSET_INT=ON -DKokkosKernels_INST_OFFSET_SIZE_T=OFF
+cmake --build kokkos-kernels-build -j --target install
+```
+
+The `KokkosKernels_INST_*` lines restrict the explicit instantiations to what
+SLAKO uses (`double`, `int` ordinals, `int` offsets), which shortens the build
+considerably; they change nothing about the results.
+
+- **Position-independent code is required.** `libslako` is a shared library, so
+  on Linux static Kokkos archives built without `-fPIC` fail to link with
+  `relocation R_X86_64_TPOFF32 ... can not be used when making a shared object`.
+  Use `-DCMAKE_POSITION_INDEPENDENT_CODE=ON` for both packages (or
+  `-DBUILD_SHARED_LIBS=ON`).
+- **Build for the machine you measure on.** `-DKokkos_ARCH_NATIVE=ON` (or the
+  specific `Kokkos_ARCH_*` for your CPU). Without an architecture flag Kokkos
+  still works and still verifies, but its numbers describe a generic build, and
+  `spmv_simd` silently degrades to a scalar loop (`simd_width: 1` in the
+  record). Kokkos and KokkosKernels versions and the execution space are
+  recorded on every line, so a result states what it was measured against.
+- **No OpenMP in your compiler** (Apple clang, for one)? Build Serial only, or
+  install `libomp` and add
+  `-DOpenMP_ROOT=/opt/homebrew/opt/libomp -DOpenMP_CXX_FLAGS="-Xpreprocessor;-fopenmp;-I/opt/homebrew/opt/libomp/include" -DOpenMP_CXX_LIB_NAMES=omp -DOpenMP_omp_LIBRARY=/opt/homebrew/opt/libomp/lib/libomp.dylib`
+  to the Kokkos configure (tested on an M2).
+- GPU backends are not tested.
+
+### Offline machines (cluster login or compute nodes)
+
+The two fetched dependencies need network access at configure time. Download
+their release tarballs once (URLs and hashes are in `CMakeLists.txt`), then
+point CMake at them:
 
 ```bash
 cmake -S . -B build \
@@ -79,16 +118,56 @@ that has network access.
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-  -DCMAKE_PREFIX_PATH=/path/to/kokkos-install
+  -DCMAKE_PREFIX_PATH=$HOME/kokkos-install
 cmake --build build -j
 ctest --test-dir build
 
 ./build/slako_engine env                               # environment provenance
+./build/slako_engine validate experiments/v0_spmv.yaml # check the file
 ./build/slako_engine expand experiments/v0_spmv.yaml   # inspect the sweep
 ./build/slako_engine run    experiments/v0_spmv.yaml   # measure
 ```
 
-Output is JSON Lines under `results/`, plus a table on stdout.
+With an OpenMP build, set the thread count and placement yourself, and keep
+them the same between points you want to compare:
+
+```bash
+OMP_NUM_THREADS=8 OMP_PROC_BIND=spread OMP_PLACES=threads \
+  ./build/slako_engine run experiments/v0_spmv.yaml
+```
+
+Output is a table on stdout and **JSON Lines under `results/`, relative to where
+you run the command**. The file is appended to, not overwritten: delete it
+before a fresh run (see [docs/RESULTS.md](docs/RESULTS.md)). Each line is one
+measured point, with the provenance needed to reproduce it.
+
+The shipped experiments take about a minute (`v0_spmv`) to a few minutes
+(`rcm_reordering`, which builds a 2-million-node mesh), on a laptop. To measure your own
+matrix, write a small YAML around a MatrixMarket file: see
+[docs/EXPERIMENTS.md](docs/EXPERIMENTS.md).
+
+## Documentation
+
+| | |
+|---|---|
+| [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) | write an experiment: every key, axis and matrix source |
+| [docs/RESULTS.md](docs/RESULTS.md) | read a result: the record, the conventions, how to compare and what to check before quoting a number |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | why it is built the way it is, and the decisions deliberately not taken |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | add a kernel, a matrix source or an axis value; build, format, test; sign-off |
+| [CHANGELOG.md](CHANGELOG.md) | what changed between releases |
+
+## Troubleshooting
+
+| symptom | cause and fix |
+|---|---|
+| `CMake Error ... SLAKO needs Kokkos >= 5.2 AND KokkosKernels` | not installed or not visible: set `CMAKE_PREFIX_PATH` to the install prefix |
+| link error `R_X86_64_TPOFF32 ... shared object` | Kokkos/KokkosKernels built without `-fPIC`: rebuild with `-DCMAKE_POSITION_INDEPENDENT_CODE=ON` |
+| configure fails downloading yaml-cpp or nlohmann/json | no network on this host: see "Offline machines" |
+| `unknown key 'x' in measure (known: ...)` | the parser rejects what it does not recognise; fix the typo |
+| `Kokkos::OpenMP::initialize WARNING: OMP_PROC_BIND ...` | not an error: set `OMP_PROC_BIND=spread OMP_PLACES=threads` for meaningful OpenMP numbers |
+| `cpu_model: unknown`, `llc_bytes: 0` in a record | unsupported platform or libc for that probe; the record says it rather than guessing |
+| `more than one baseline row matches` in `speedup` | the JSONL holds several runs of the same experiment; see docs/RESULTS.md |
+| a point has `ok: false` | its `error` says why (for instance a block size that does not divide the row count); the rest of the sweep ran |
 
 ## Analysis (optional, Python)
 
@@ -102,7 +181,8 @@ pip install -e python/
 ```python
 from slako.aggregate import load, speedup
 df = load("results/v0_dg_diffusion_spmv.jsonl")
-speedup(df, baseline={"cfg.format": "csr"})
+speedup(df, baseline={"cfg.format": "csr"})[
+    ["cfg.format", "cfg.block_size", "derived.gflops", "speedup"]]
 ```
 
 ## How the engine works
@@ -214,8 +294,10 @@ and to accept a real operator later; it is not part of the V0 sweep.
 
 ## Status
 
-Working single-node SpMV benchmark with verified CSR and BSR paths. Known
-limitations are listed in `docs/ARCHITECTURE.md`.
+Version 0.1.0: a working single-node SpMV benchmark with verified CSR and BSR
+paths, reverse Cuthill-McKee ordering, and generated reproducible test operators.
+Known limitations are listed in `docs/ARCHITECTURE.md`; what changed is in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Contributing
 

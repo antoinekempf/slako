@@ -1,0 +1,146 @@
+# Reading a result
+
+`slako_engine run` writes **JSON Lines**: one self-contained record per measured
+point, appended to `<output.dir>/<name>.jsonl`, and prints a table on stdout.
+The table is a convenience; the JSONL is the artifact to archive and to share.
+
+```bash
+head -n1 results/v0_dg_diffusion_spmv.jsonl | python3 -m json.tool | less
+```
+
+## Appended, not overwritten
+
+A second `run` of the same experiment adds records to the same file. That is
+deliberate -- files from several machines can be concatenated with `cat` and
+loaded as one -- but it means a re-run leaves two records for each point.
+Delete the file before a fresh run, or keep one record per point when you load:
+
+```python
+df = df.sort_values("provenance.timestamp_utc").drop_duplicates(
+    ["run_id", "provenance.cpu_model", "provenance.exec_space", "provenance.concurrency"],
+    keep="last")
+```
+
+## A record
+
+```jsonc
+{
+  "schema": "slako/result/v1",
+  "experiment": "v0_dg_diffusion_spmv",
+  "run_id": "f699ccae259a2aaa",
+  "matrix_id": "gen_q3_16",
+  "kernel": "spmv",
+  "config": {"format": "csr", "block_size": "1", "reorder": "natural", ...},
+  "matrix_stats": {"rows": 262144, "nnz": 111149056, "profile_bandwidth": 16447, ...},
+  "notes": {"fill_ratio": "1.000000", "conversion_time_s": "0.45", ...},
+  "ok": true,
+  "cost":   {"flops": 2.2e8, "bytes_min": 1.3e9, "bytes_max": 2.2e9},
+  "timing": {"statistic": "median", "repetitions": 100, "setup_time_s": 0.9,
+             "samples_s": [0.0306, 0.0306, ...]},
+  "derived": {"time_s": 0.0310, "gflops": 7.17, "gbps_min": 43.2, "gbps_max": 71.8,
+              "rel_mad": 0.014},
+  "verification": {"performed": true, "passed": true, "rel_2norm": 0.0},
+  "provenance": {"cpu_model": "...", "kokkos_version": "5.2.2", ...}
+}
+```
+
+| field | meaning |
+|---|---|
+| `run_id` | 16 hex digits, FNV-1a of `experiment`, `matrix_id`, `kernel` and the sorted `config`. Deterministic across machines, so two sites can join their files on it. It does **not** cover the matrix parameters or the machine: change a matrix's `params`, give it a new `id`; separate machines by `provenance` |
+| `config` | the sweep point. Values are strings, as in the YAML |
+| `matrix_stats` | rows, nnz, nnz per row (mean/min/max), `profile_bandwidth` (max `|i-j|` over the nonzeros, **before** any reordering), `working_set_bytes` (bytes touched by one CSR sweep) |
+| `notes` | what the kernel reports about itself: see below |
+| `ok`, `error` | a point that throws is recorded with `ok: false` and the message; the sweep continues. Check it before trusting the other fields |
+| `cost` | analytic work for one SpMV: see "Conventions" |
+| `timing.samples_s` | **one sample per repetition**, never a total divided by N. Re-derive any statistic you prefer from them |
+| `timing.setup_time_s` | conversion, handle creation, allocation, reordering: untimed by contract, reported so you can apply your own amortization |
+| `derived` | computed in exactly one place (`DerivedMetrics`), from the samples and `cost`: `time_s` is the median (or min), `gflops = flops / time_s`, `gbps_min/max = bytes_min/max / time_s`, `rel_mad = MAD / median` |
+| `verification` | relative 2-norm against the sweep's reference point (see `docs/EXPERIMENTS.md`). `performed: false` if verification was off or the kernel has no vector output |
+| `provenance` | everything needed to reproduce the number: see below |
+
+### `notes`
+
+| key | from | meaning |
+|---|---|---|
+| `conversion_time_s` | all kernels | host-to-device copy, CSR-to-BSR conversion and reordering |
+| `fill_ratio` | `spmv` | stored values / useful nonzeros. 1.0 for CSR; above 1 for a BSR block size that pads blocks with structural zeros |
+| `stored_values` | `spmv` | values actually stored, padding included |
+| `seed` | all kernels | seed of the random input vector, fixed so runs are comparable |
+| `simd_width` | `spmv_simd` | lanes of the SIMD type this build chose. **1 means the kernel ran scalar**: Kokkos was built without an architecture flag, and a comparison against `spmv` is not a SIMD comparison |
+| `reorder_time_s` | when `reorder` is not `natural` | time to compute and apply the ordering |
+| `profile_bandwidth_reordered` | when `reorder` is not `natural` | profile bandwidth after reordering, to compare with `matrix_stats.profile_bandwidth` |
+| `truncated` | any | the point hit `timeout_s` and has fewer repetitions than requested |
+
+### `provenance`
+
+Captured once per process and written on **every** line, so a file stays
+meaningful after being concatenated with another: SLAKO and Kokkos /
+KokkosKernels versions, git commit of SLAKO (with `-dirty` if the tree had
+uncommitted changes when CMake configured; see below), compiler and flags, build
+type, Kokkos execution space and `concurrency`, `cpu_model`, `llc_bytes`,
+`OMP_NUM_THREADS` / `OMP_PROC_BIND` / `OMP_PLACES`, and, under SLURM, the job id,
+partition, tasks and CPUs per task. The machine's hostname is deliberately not
+recorded.
+
+`git_sha` is captured when CMake **configures**, not when it builds: after a few
+commits without reconfiguring it is stale. Reconfigure before taking numbers you
+intend to cite.
+
+## Conventions
+
+These are what make a number comparable between formats and machines.
+
+- **Flops count useful work**: `2 * nnz` of the original matrix, identical for
+  CSR and BSR. A BSR run that pads blocks with zeros is penalised, not credited
+  for arithmetic on zeros.
+- **Bytes count real traffic**: values actually stored (padding included), one
+  column index per block for BSR, the row map, the output vector, and the input
+  vector.
+- **Two bandwidths, always**: `gbps_min` assumes the input vector is read once
+  (perfect reuse), `gbps_max` that it is re-read for every stored entry (for every block, in BSR): no reuse.
+  The truth is between them. A figure above what your memory system can deliver
+  means the matrix fit in cache: compare `working_set_bytes` with `llc_bytes`.
+- **Median and MAD**, not mean and standard deviation: one preempted repetition
+  would dominate the latter, and on a shared machine there is always one.
+  `rel_mad` is a stability indicator, not an error bar. A few percent is
+  normal; ten or more says the machine was busy, or threads were unpinned.
+- **The input vector is random from a fixed seed**, never constant, so reduced
+  precision schemes added later cannot look better than they are.
+
+## Comparing and joining
+
+`python/` is a small optional package that loads a file into a pandas table and
+computes speedups against a baseline. It never recomputes a metric: it only
+flattens records, so it cannot disagree with the number that was published.
+
+```bash
+pip install -e python/
+```
+
+```python
+from slako.aggregate import load, speedup
+
+df = load("results/v0_dg_diffusion_spmv.jsonl")
+df = df[df["ok"]]                      # drop points that failed
+cols = ["matrix_id", "cfg.format", "cfg.block_size", "derived.gflops",
+        "derived.rel_mad", "verification.passed"]
+print(speedup(df, baseline={"cfg.format": "csr"})[cols + ["speedup"]])
+```
+
+Columns are the record's nested keys joined with `.` (`derived.gflops`,
+`provenance.cpu_model`), except `config`, which becomes `cfg.` (`cfg.format`).
+`speedup` matches each row to its baseline by `matrix_id`; pass `by=[...]` to
+hold more axes fixed, or `value_col=` to compare something other than GFLOP/s.
+
+To compare machines or builds, concatenate their files and group by
+`provenance.*`; `run_id` is what lines the same point up across them.
+
+## Before you quote a number
+
+1. `ok` is true and `verification.passed` is true.
+2. `rel_mad` is small. If not, re-run on a quieter machine, with pinned threads.
+3. `working_set_bytes` is well above `llc_bytes`, if you mean to say something
+   about memory bandwidth.
+4. For `spmv_simd`, `simd_width` is greater than 1.
+5. The Kokkos you measured against was built for this machine (see the README),
+   and the record's `kokkos_version` is the one you name.

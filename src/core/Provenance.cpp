@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: CeCILL-B
 #include <slako/core/Provenance.hpp>
 
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
 #include <unistd.h>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <fstream>
+#include <istream>
 #include <sstream>
 
 #include <Kokkos_Core.hpp>
@@ -14,15 +19,43 @@
 namespace slako {
 namespace {
 
-std::string read_cpu_model() {
-  std::ifstream f("/proc/cpuinfo");
+// First value of `key:` in a "key : value" listing, or "" when absent.
+std::string field_value(std::istream& in, const std::string& key) {
   std::string line;
-  while (std::getline(f, line))
-    if (line.rfind("model name", 0) == 0) {
+  while (std::getline(in, line))
+    if (line.rfind(key, 0) == 0) {
       const auto pos = line.find(':');
-      if (pos != std::string::npos) return line.substr(pos + 2);
+      if (pos != std::string::npos && pos + 2 <= line.size()) return line.substr(pos + 2);
     }
+  return "";
+}
+
+std::string read_cpu_model() {
+#ifdef __APPLE__
+  char buf[256];
+  size_t len = sizeof(buf);
+  if (sysctlbyname("machdep.cpu.brand_string", buf, &len, nullptr, 0) == 0) return buf;
   return "unknown";
+#else
+  // x86 Linux: /proc/cpuinfo carries a "model name". aarch64 Linux does not
+  // (only "CPU part" codes), so fall back to lscpu, which resolves a name.
+  std::ifstream f("/proc/cpuinfo");
+  std::string name = field_value(f, "model name");
+  if (!name.empty()) return name;
+
+  if (FILE* p = popen("lscpu 2>/dev/null", "r")) {
+    std::string out;
+    char chunk[256];
+    while (fgets(chunk, sizeof(chunk), p)) out += chunk;
+    pclose(p);
+    std::istringstream is(out);
+    name = field_value(is, "Model name");
+    // lscpu pads after the colon: strip leading blanks.
+    name.erase(0, name.find_first_not_of(' '));
+    if (!name.empty()) return name;
+  }
+  return "unknown";
+#endif
 }
 
 std::string utc_now() {

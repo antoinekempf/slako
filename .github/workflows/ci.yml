@@ -21,13 +21,25 @@ concurrency:
 
 jobs:
   cpp:
+    name: cpp (${{ matrix.backend }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: serial
+            kokkos_flags: -DKokkos_ENABLE_SERIAL=ON
+          # OpenMP is the execution space most users will run on a cluster.
+          # Serial stays enabled alongside it, as in the other job, so the two
+          # differ in the default execution space only.
+          - backend: openmp
+            kokkos_flags: -DKokkos_ENABLE_OPENMP=ON -DKokkos_ENABLE_SERIAL=ON
     steps:
       - uses: actions/checkout@v4
 
       - name: Set Kokkos install prefix
-        run: echo "KOKKOS_PREFIX=$HOME/kokkos-install" >> "$GITHUB_ENV"
+        run: echo "KOKKOS_PREFIX=$HOME/kokkos-install-${{ matrix.backend }}" >> "$GITHUB_ENV"
 
       # Cached by exact version: a cache hit skips both builds below
       # entirely. Miss only on the first run or a version bump in the env
@@ -37,9 +49,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.KOKKOS_PREFIX }}
-          key: kokkos-${{ env.KOKKOS_VERSION }}-kokkoskernels-${{ env.KOKKOSKERNELS_VERSION }}-${{ runner.os }}-v1
+          key: kokkos-${{ env.KOKKOS_VERSION }}-kokkoskernels-${{ env.KOKKOSKERNELS_VERSION }}-${{ matrix.backend }}-${{ runner.os }}-v1
 
-      - name: Build Kokkos (Serial)
+      - name: Build Kokkos (${{ matrix.backend }})
         if: steps.cache-kokkos.outputs.cache-hit != 'true'
         run: |
           git clone --depth 1 --branch ${{ env.KOKKOS_VERSION }} \
@@ -48,7 +60,7 @@ jobs:
             -DCMAKE_INSTALL_PREFIX="$KOKKOS_PREFIX" \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_CXX_STANDARD=20 \
-            -DKokkos_ENABLE_SERIAL=ON \
+            ${{ matrix.kokkos_flags }} \
             -DKokkos_ENABLE_TESTS=OFF \
             -DKokkos_ENABLE_EXAMPLES=OFF
           cmake --build /tmp/kokkos-build -j"$(nproc)" --target install
@@ -96,6 +108,7 @@ jobs:
 
       - name: Smoke-run the engine
         run: |
+          export OMP_NUM_THREADS=2 OMP_PROC_BIND=spread OMP_PLACES=threads
           ./build/slako_engine env
           ./build/slako_engine validate experiments/v0_spmv.yaml
           ./build/slako_engine run experiments/v0_spmv.yaml

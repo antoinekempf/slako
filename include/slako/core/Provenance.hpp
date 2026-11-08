@@ -17,11 +17,17 @@ struct Provenance {
   std::string slako_version, git_sha, build_type;
   std::string cxx_compiler, cxx_flags;
   std::string kokkos_version, kokkos_kernels_version;
-  std::string exec_space, cpu_model, hostname, timestamp_utc;
+  // No hostname on purpose: result files are meant to be shared, and a machine
+  // name identifies the site. cpu_model and exec_space say what is needed.
+  std::string exec_space, cpu_model, timestamp_utc;
   // OpenMP placement is not visible through Kokkos but changes results by
   // large factors on a dual-socket machine. Two runs at the same thread count,
   // one pinned and one not, must not be indistinguishable in the archive.
   std::string omp_num_threads, omp_proc_bind, omp_places;
+  // Batch-job context, "(unset)" outside SLURM. Only fields that say how the
+  // resources were requested; node names and the cluster name are left out for
+  // the same reason as the hostname.
+  std::string slurm_job_id, slurm_partition, slurm_cpus_per_task, slurm_ntasks;
   int concurrency = 0;   // threads as seen by Kokkos
   double llc_bytes = 0;  // 0 when undeterminable
   double flush_bytes = 0;

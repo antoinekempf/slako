@@ -65,9 +65,9 @@ std::string utc_now() {
   return buf;
 }
 
-std::string host() {
-  char buf[256];
-  return (gethostname(buf, sizeof(buf)) == 0) ? buf : "unknown";
+std::string env_or_unset(const char* name) {
+  const char* v = std::getenv(name);
+  return v ? v : "(unset)";
 }
 
 }  // namespace
@@ -85,7 +85,6 @@ const Provenance& Provenance::capture() {
     x.exec_space = Kokkos::DefaultExecutionSpace::name();
     x.concurrency = Kokkos::DefaultExecutionSpace().concurrency();
     x.cpu_model = read_cpu_model();
-    x.hostname = host();
     x.timestamp_utc = utc_now();
 #ifdef _SC_LEVEL3_CACHE_SIZE
     // glibc-specific: not declared on non-Linux libcs (e.g. macOS). llc_bytes
@@ -95,9 +94,13 @@ const Provenance& Provenance::capture() {
     x.llc_bytes = 0.0;
 #endif
     x.flush_bytes = static_cast<double>(flush_buffer_bytes());
-    x.omp_proc_bind = getenv("OMP_PROC_BIND") ? getenv("OMP_PROC_BIND") : "(unset)";
-    x.omp_places = getenv("OMP_PLACES") ? getenv("OMP_PLACES") : "(unset)";
-    x.omp_num_threads = getenv("OMP_NUM_THREADS") ? getenv("OMP_NUM_THREADS") : "(unset)";
+    x.omp_proc_bind = env_or_unset("OMP_PROC_BIND");
+    x.omp_places = env_or_unset("OMP_PLACES");
+    x.omp_num_threads = env_or_unset("OMP_NUM_THREADS");
+    x.slurm_job_id = env_or_unset("SLURM_JOB_ID");
+    x.slurm_partition = env_or_unset("SLURM_JOB_PARTITION");
+    x.slurm_cpus_per_task = env_or_unset("SLURM_CPUS_PER_TASK");
+    x.slurm_ntasks = env_or_unset("SLURM_NTASKS");
     return x;
   }();
   return p;
@@ -113,12 +116,15 @@ std::map<std::string, std::string> Provenance::as_map() const {
           {"kokkos_kernels_version", kokkos_kernels_version},
           {"exec_space", exec_space},
           {"cpu_model", cpu_model},
-          {"hostname", hostname},
           {"timestamp_utc", timestamp_utc},
           {"concurrency", std::to_string(concurrency)},
           {"omp_num_threads", omp_num_threads},
           {"omp_proc_bind", omp_proc_bind},
           {"omp_places", omp_places},
+          {"slurm_job_id", slurm_job_id},
+          {"slurm_partition", slurm_partition},
+          {"slurm_cpus_per_task", slurm_cpus_per_task},
+          {"slurm_ntasks", slurm_ntasks},
           {"llc_bytes", std::to_string(llc_bytes)},
           {"flush_bytes", std::to_string(flush_bytes)}};
 }

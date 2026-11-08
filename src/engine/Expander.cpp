@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <iomanip>
 #include <sstream>
 
 namespace slako {
@@ -43,7 +44,7 @@ std::string RunSpec::run_id(const std::string& experiment) const {
   }
 
   std::ostringstream hex;
-  hex << std::hex << h;
+  hex << std::hex << std::setw(16) << std::setfill('0') << h;
   return hex.str();
 }
 

@@ -71,6 +71,18 @@ E parse_axis(const std::map<std::string, std::string>& cfg, const char* key, E f
 
 void clear_flush_buffer() { flush_buffer() = {}; }
 
+void check_registered(const ExperimentSpec& spec) {
+  for (const auto& k : spec.kernels)
+    if (!KernelRegistry::instance().has(k.name))
+      throw std::runtime_error("slako: invalid experiment: unknown kernel '" + k.name +
+                               "'. " + KernelRegistry::instance().available());
+  for (const auto& m : spec.matrices)
+    if (!MatrixSourceRegistry::instance().has(m.source))
+      throw std::runtime_error("slako: invalid experiment: matrix '" + m.id +
+                               "' has unknown source '" + m.source + "'. " +
+                               MatrixSourceRegistry::instance().available());
+}
+
 RunContext build_context(const ExperimentSpec& spec, const RunSpec& rs) {
   const ExperimentSpec::MatrixEntry* entry = nullptr;
   for (const auto& m : spec.matrices)

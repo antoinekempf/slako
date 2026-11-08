@@ -48,6 +48,7 @@ int main(int argc, char** argv) {
     } else {
       const auto spec = slako::ExperimentSpec::from_file(argv[2]);
       spec.validate();
+      slako::check_registered(spec);
       const auto sweep = slako::expand(spec);
 
       if (cmd == "validate") {
@@ -63,8 +64,8 @@ int main(int argc, char** argv) {
         std::cerr << "[slako] " << spec.name << ": " << sweep.size() << " points -> "
                   << out << '\n';
 
-        auto jsonl = slako::make_jsonl_reporter(out);
-        auto console = slako::make_console_reporter(std::cout);
+        auto jsonl = slako::make_jsonl_reporter(out, spec.measure.statistic);
+        auto console = slako::make_console_reporter(std::cout, spec.measure.statistic);
         slako::Runner runner(spec, [&](const slako::RunRecord& r) {
           jsonl->write(r);
           console->write(r);
@@ -79,7 +80,10 @@ int main(int argc, char** argv) {
       }
     }
   } catch (const std::exception& e) {
-    std::cerr << "slako: error: " << e.what() << '\n';
+    // Our own messages already start with "slako:"; others (yaml-cpp, Kokkos)
+    // do not.
+    const std::string msg = e.what();
+    std::cerr << (msg.rfind("slako:", 0) == 0 ? "" : "slako: error: ") << msg << '\n';
     rc = 1;
   }
 

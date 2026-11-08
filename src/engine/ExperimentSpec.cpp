@@ -41,6 +41,24 @@ std::string scalar(const YAML::Node& n, const std::string& where) {
   return n.as<std::string>();
 }
 
+// A key the parser does not know is a typo, not an extension: ignoring it would
+// run a different experiment from the one written (`repetitons: 300` silently
+// measuring with the default), which is the same failure the axis table below
+// guards against.
+void only_keys(const YAML::Node& n, const std::set<std::string>& allowed,
+               const std::string& where) {
+  if (!n || n.IsNull()) return;
+  if (!n.IsMap()) fail("expected a map at " + where);
+  for (const auto& kv : n) {
+    const auto key = kv.first.as<std::string>();
+    if (!allowed.count(key)) {
+      std::string known;
+      for (const auto& a : allowed) known += (known.empty() ? "" : ", ") + a;
+      fail("unknown key '" + key + "' in " + where + " (known: " + known + ")");
+    }
+  }
+}
+
 std::map<std::string, std::string> string_map(const YAML::Node& n,
                                               const std::string& where) {
   std::map<std::string, std::string> m;
@@ -62,12 +80,18 @@ ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
     fail(std::string("malformed YAML: ") + e.what());
   }
 
+  only_keys(root,
+            {"schema", "name", "description", "matrices", "kernels", "axes",
+             "constraints", "measure", "verify", "output"},
+            "the experiment");
+
   ExperimentSpec s;
   if (root["schema"]) s.schema = scalar(root["schema"], "schema");
   if (root["name"]) s.name = scalar(root["name"], "name");
   if (root["description"]) s.description = scalar(root["description"], "description");
 
   for (const auto& m : root["matrices"]) {
+    only_keys(m, {"id", "source", "params", "tags"}, "matrices[]");
     MatrixEntry e;
     e.id = scalar(m["id"], "matrices[].id");
     e.source = scalar(m["source"], "matrices[].source");
@@ -81,6 +105,7 @@ ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
     if (k.IsScalar()) {
       e.name = k.as<std::string>();
     } else if (k.IsMap()) {
+      only_keys(k, {"name", "params"}, "kernels[]");
       e.name = scalar(k["name"], "kernels[].name");
       e.params = string_map(k["params"], "kernels[].params");
     } else {
@@ -100,6 +125,7 @@ ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
   }
 
   for (const auto& c : root["constraints"]) {
+    only_keys(c, {"when", "require"}, "constraints[]");
     Constraint con;
     con.when = string_map(c["when"], "constraints[].when");
     con.require = string_map(c["require"], "constraints[].require");
@@ -109,6 +135,10 @@ ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
   }
 
   if (const auto m = root["measure"]) {
+    only_keys(
+        m,
+        {"warmup", "repetitions", "min_time_s", "timeout_s", "statistic", "flush_cache"},
+        "measure");
     if (m["warmup"]) s.measure.warmup = m["warmup"].as<int>();
     if (m["repetitions"]) s.measure.repetitions = m["repetitions"].as<int>();
     if (m["min_time_s"]) s.measure.min_time_s = m["min_time_s"].as<double>();
@@ -118,13 +148,16 @@ ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
   }
 
   if (const auto v = root["verify"]) {
+    only_keys(v, {"enabled", "reference", "rel_2norm_tol"}, "verify");
     if (v["enabled"]) s.verify.enabled = v["enabled"].as<bool>();
     if (v["rel_2norm_tol"]) s.verify.rel_2norm_tol = v["rel_2norm_tol"].as<double>();
     s.verify.reference = string_map(v["reference"], "verify.reference");
   }
 
-  if (const auto o = root["output"])
+  if (const auto o = root["output"]) {
+    only_keys(o, {"dir"}, "output");
     if (o["dir"]) s.output_dir = scalar(o["dir"], "output.dir");
+  }
 
   return s;
 }

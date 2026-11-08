@@ -21,8 +21,19 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 #
 # 5.2 is the version the project is developed and tested against, not a
 # demonstrated minimum: lower it once an older build has been validated.
-find_package(Kokkos 5.2 REQUIRED)
-find_package(KokkosKernels 5.2 REQUIRED)
+find_package(Kokkos 5.2 QUIET)
+find_package(KokkosKernels 5.2 QUIET)
+if(NOT Kokkos_FOUND OR NOT KokkosKernels_FOUND)
+  message(FATAL_ERROR
+    "SLAKO needs Kokkos >= 5.2 AND KokkosKernels >= 5.2, installed (not just "
+    "built) and visible to CMake. Point CMAKE_PREFIX_PATH at the install prefix "
+    "that contains lib/cmake/Kokkos and lib/cmake/KokkosKernels, e.g.\n"
+    "  cmake -S . -B build -DCMAKE_PREFIX_PATH=$HOME/kokkos-install\n"
+    "or set Kokkos_DIR / KokkosKernels_DIR. Both must be built position-"
+    "independent (-DCMAKE_POSITION_INDEPENDENT_CODE=ON). Step-by-step "
+    "instructions: README.md, section 'Building Kokkos and KokkosKernels'.\n"
+    "Found: Kokkos=${Kokkos_FOUND} KokkosKernels=${KokkosKernels_FOUND}")
+endif()
 
 # --- Vendored dependencies ------------------------------------------------
 # Release tarballs rather than git clones: a clone pulls the full history for a

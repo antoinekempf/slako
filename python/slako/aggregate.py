@@ -78,7 +78,13 @@ def speedup(
     if ref.duplicated(subset=by).any():
         raise ValueError(
             "slako: more than one baseline row matches "
-            f"{dict(baseline)!r} for the same {by} -- narrow `baseline` or `by`"
+            f"{dict(baseline)!r} for the same {by} -- narrow `baseline` or `by`. "
+            "Most often the file holds several runs: `slako_engine run` appends "
+            "to results/<name>.jsonl instead of overwriting it. Delete the file "
+            "before a fresh run, or keep one record per run_id, e.g. "
+            "`df.sort_values('provenance.timestamp_utc').drop_duplicates("
+            "['run_id', 'provenance.cpu_model', 'provenance.exec_space', "
+            "'provenance.concurrency'], keep='last')`."
         )
 
     out = df.merge(ref, on=by, how="left")

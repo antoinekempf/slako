@@ -1,4 +1,4 @@
-foreach(t types core expander matrix operator spmv spmv_simd generator runner permutation rcm delaunay fem)
+foreach(t types core expander matrix operator spmv spmv_simd generator runner permutation rcm delaunay fem reporter)
   add_executable(test_${t} test_${t}.cpp)
   target_link_libraries(test_${t} PRIVATE slako)
   target_compile_options(test_${t} PRIVATE -UNDEBUG)

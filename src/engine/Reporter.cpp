@@ -26,39 +26,49 @@ namespace {
 
 class ConsoleReporter final : public Reporter {
  public:
-  explicit ConsoleReporter(std::ostream& os) : os_(os) {}
+  ConsoleReporter(std::ostream& os, std::string statistic)
+      : os_(os), statistic_(std::move(statistic)) {}
 
   void write(const RunRecord& r) override {
+    // One column per thing that tells two rows of a sweep apart: a table where
+    // `natural` and `rcm`, or `spmv` and `spmv_simd`, print as identical lines
+    // is a table that cannot be read.
     if (!header_) {
-      os_ << std::left << std::setw(12) << "matrix" << std::setw(6) << "fmt"
-          << std::setw(4) << "bs" << std::setw(20) << "algo" << std::right
-          << std::setw(11) << "time[ms]" << std::setw(10) << "GFLOP/s" << std::setw(10)
-          << "GB/s_lo" << std::setw(10) << "GB/s_hi" << std::setw(9) << "relMAD"
-          << std::setw(8) << "verif" << '\n';
+      os_ << std::left << std::setw(kMatrixW) << "matrix" << std::setw(kKernelW)
+          << "kernel" << std::setw(5) << "fmt" << std::setw(4) << "bs" << std::setw(9)
+          << "reorder" << std::setw(18) << "algo" << std::right << std::setw(11)
+          << "time[ms]" << std::setw(10) << "GFLOP/s" << std::setw(10) << "GB/s_lo"
+          << std::setw(10) << "GB/s_hi" << std::setw(9) << "relMAD" << std::setw(8)
+          << "verif" << '\n';
       header_ = true;
     }
     auto cfg = [&](const char* k) {
       auto it = r.config.find(k);
       return it == r.config.end() ? std::string("-") : it->second;
     };
+    os_ << std::left << std::setw(kMatrixW) << r.matrix_id << std::setw(kKernelW)
+        << r.kernel << std::setw(5) << cfg("format") << std::setw(4) << cfg("block_size")
+        << std::setw(9) << cfg("reorder");
     if (!r.ok) {
-      os_ << std::left << std::setw(12) << r.matrix_id << std::setw(6) << cfg("format")
-          << std::setw(4) << cfg("block_size") << "  FAIL: " << r.error << '\n';
+      os_ << "FAIL: " << r.error << '\n';
       return;
     }
-    const auto d = DerivedMetrics::from(r, "median");
-    os_ << std::left << std::setw(12) << r.matrix_id << std::setw(6) << cfg("format")
-        << std::setw(4) << cfg("block_size") << std::setw(20) << cfg("spmv_algorithm")
-        << std::right << std::fixed << std::setprecision(3) << std::setw(11)
-        << d.time_s * 1e3 << std::setprecision(2) << std::setw(10) << d.gflops
-        << std::setw(10) << d.gbps_min << std::setw(10) << d.gbps_max
-        << std::setprecision(1) << std::setw(8) << d.rel_mad * 100 << "%" << std::setw(8)
+    const auto d = DerivedMetrics::from(r, statistic_);
+    os_ << std::setw(18) << cfg("spmv_algorithm") << std::right << std::fixed
+        << std::setprecision(3) << std::setw(11) << d.time_s * 1e3 << std::setprecision(2)
+        << std::setw(10) << d.gflops << std::setw(10) << d.gbps_min << std::setw(10)
+        << d.gbps_max << std::setprecision(1) << std::setw(8) << d.rel_mad * 100 << "%"
+        << std::setw(8)
         << (!r.verification.performed ? "n/a" : (r.verification.passed ? "ok" : "FAIL"))
         << '\n';
   }
 
  private:
+  // Wide enough for the longest ids shipped in experiments/ with a gap after.
+  static constexpr int kMatrixW = 26;
+  static constexpr int kKernelW = 11;
   std::ostream& os_;
+  std::string statistic_;
   bool header_ = false;
 };
 
@@ -105,26 +115,30 @@ nlohmann::json to_json(const RunRecord& r, const std::string& statistic) {
 
 class JsonlReporter final : public Reporter {
  public:
-  explicit JsonlReporter(const std::string& path) : out_(path, std::ios::app) {
+  JsonlReporter(const std::string& path, std::string statistic)
+      : out_(path, std::ios::app), statistic_(std::move(statistic)) {
     if (!out_) throw std::runtime_error("slako: cannot open " + path);
   }
   void write(const RunRecord& r) override {
-    out_ << to_json(r, "median").dump() << '\n';
+    out_ << to_json(r, statistic_).dump() << '\n';
     out_.flush();
   }
 
  private:
   std::ofstream out_;
+  std::string statistic_;
 };
 
 }  // namespace
 
-std::unique_ptr<Reporter> make_jsonl_reporter(const std::string& p) {
-  return std::make_unique<JsonlReporter>(p);
+std::unique_ptr<Reporter> make_jsonl_reporter(const std::string& p,
+                                              const std::string& statistic) {
+  return std::make_unique<JsonlReporter>(p, statistic);
 }
 
-std::unique_ptr<Reporter> make_console_reporter(std::ostream& os) {
-  return std::make_unique<ConsoleReporter>(os);
+std::unique_ptr<Reporter> make_console_reporter(std::ostream& os,
+                                                const std::string& statistic) {
+  return std::make_unique<ConsoleReporter>(os, statistic);
 }
 
 }  // namespace slako

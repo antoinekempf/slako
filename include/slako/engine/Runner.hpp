@@ -41,6 +41,12 @@ class Runner {
   std::function<void(const RunRecord&)> sink_;
 };
 
+// Fails, listing what is available, if the experiment names a kernel or a matrix
+// source that is not registered. Kept apart from ExperimentSpec::validate()
+// (which only reads the file) so that `validate` in the driver catches the
+// mistake before a sweep is queued rather than at its first point.
+void check_registered(const ExperimentSpec&);
+
 // Translates a RunSpec (strings) into a RunContext (enums). Kept out of the
 // runner so it is testable, and because this is where YAML values become
 // types -- with a clear message when a value has no mapping.

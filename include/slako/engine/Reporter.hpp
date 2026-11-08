@@ -31,11 +31,13 @@ class Reporter {
 };
 
 // Human-readable table. Convenient but lossy; never the archived artifact.
-std::unique_ptr<Reporter> make_console_reporter(std::ostream&);
+std::unique_ptr<Reporter> make_console_reporter(std::ostream&,
+                                                const std::string& statistic = "median");
 
 // JSON Lines is the canonical archived artifact: one self-contained record per
 // line, provenance included, append-only, concatenable across machines with
 // cat, loadable by pandas in one call.
-std::unique_ptr<Reporter> make_jsonl_reporter(const std::string& path);
+std::unique_ptr<Reporter> make_jsonl_reporter(const std::string& path,
+                                              const std::string& statistic = "median");
 
 }  // namespace slako

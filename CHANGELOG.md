@@ -5,6 +5,13 @@ All notable changes are listed here, newest first. The result format
 versioned separately from the code: a change to either that is not backward
 compatible bumps its schema, not just the release number.
 
+## Unreleased
+
+**Fixed**
+- The git commit in the provenance is now resolved when building, not when
+  CMake configures, so it no longer goes stale after a commit. `-dirty` now also
+  covers staged changes; `unknown` is reported when git is unavailable.
+
 ## 0.1.0 -- first release
 
 A single-node SpMV benchmark platform on Kokkos and KokkosKernels.
@@ -52,7 +59,6 @@ A single-node SpMV benchmark platform on Kokkos and KokkosKernels.
   finite super-tetrahedron, so near the boundary it covers the point set's
   region only approximately.
 - Reverse Cuthill-McKee runs sequentially on the host.
-- The git commit in the provenance is captured when CMake configures.
 - `cpu_model` and `llc_bytes` can be unknown on platforms other than Linux and
   macOS.
 

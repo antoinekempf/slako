@@ -65,22 +65,21 @@ FetchContent_MakeAvailable(nlohmann_json)
 unset(CMAKE_POLICY_VERSION_MINIMUM)
 
 # --- Source provenance ------------------------------------------------------
-# The SHA is captured at CONFIGURE time, not at build time: it goes stale after
-# a few commits without reconfiguring. Acceptable for now, but worth knowing
-# before citing a result -- hence the -dirty suffix, which at least avoids
-# attributing a measurement to a commit that does not produce it.
-execute_process(COMMAND git rev-parse --short HEAD
-  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-  OUTPUT_VARIABLE SLAKO_GIT_SHA
-  OUTPUT_STRIP_TRAILING_WHITESPACE
-  ERROR_QUIET)
-execute_process(COMMAND git diff --quiet
-  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-  RESULT_VARIABLE SLAKO_GIT_DIRTY)
-if(NOT SLAKO_GIT_DIRTY EQUAL 0)
-  set(SLAKO_GIT_SHA "${SLAKO_GIT_SHA}-dirty")
-endif()
-message(STATUS "slako: git ${SLAKO_GIT_SHA}")
+# The git commit is resolved at BUILD time, not at configure time, so it never
+# goes stale after a commit. The generated header is rewritten only when its
+# content changes: only Provenance.cpp depends on it and gets recompiled.
+# "-dirty" marks uncommitted changes to tracked files; "unknown" means no git
+# (e.g. a release tarball).
+set(SLAKO_GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
+add_custom_target(slako_git_sha
+  COMMAND ${CMAKE_COMMAND}
+    -DSRC_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+    -DIN=${CMAKE_CURRENT_SOURCE_DIR}/cmake/slako_git_sha.h.in
+    -DOUT=${SLAKO_GENERATED_DIR}/slako_git_sha.h
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/GitSha.cmake
+  BYPRODUCTS ${SLAKO_GENERATED_DIR}/slako_git_sha.h
+  COMMENT "slako: resolving git commit"
+  VERBATIM)
 
 # --- Library --------------------------------------------------------------
 # SHARED, not static: matrix sources and kernels self-register through static
@@ -105,6 +104,8 @@ add_library(slako SHARED
   src/engine/Runner.cpp
   src/engine/Reporter.cpp)
 
+add_dependencies(slako slako_git_sha)
+target_include_directories(slako PRIVATE ${SLAKO_GENERATED_DIR})
 target_include_directories(slako PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
@@ -122,7 +123,6 @@ string(TOUPPER "${CMAKE_BUILD_TYPE}" SLAKO_BUILD_TYPE_UC)
 
 target_compile_definitions(slako PRIVATE
   SLAKO_VERSION="${PROJECT_VERSION}"
-  SLAKO_GIT_SHA="${SLAKO_GIT_SHA}"
   SLAKO_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
   SLAKO_CXX_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
   SLAKO_CXX_FLAGS="${CMAKE_CXX_FLAGS_${SLAKO_BUILD_TYPE_UC}}"

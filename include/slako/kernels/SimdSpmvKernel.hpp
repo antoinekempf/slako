@@ -5,6 +5,7 @@
 #include <slako/format/Operator.hpp>
 #include <slako/kernels/Kernel.hpp>
 #include <slako/kernels/MultiVector.hpp>
+#include <slako/kernels/VectorBuffers.hpp>
 
 namespace slako {
 
@@ -64,11 +65,7 @@ class SimdSpmvKernel final : public Kernel {
  private:
   RunContext ctx_;
   op_t op_;
-  // Same convention as SpmvKernel: x_/y_ natural, xp_/yp_ used by run() when
-  // the operator is reordered.
-  vec_t x_, y_;
-  vec_t xp_, yp_;
-  mutable result_view_t y64_;            // fp64 copy of y_, only used when Scalar != fp64
+  VectorBuffers<Scalar, Index> buf_;     // x and y, and their permuted copies
   std::unique_ptr<MultiVectorPath> mv_;  // set iff num_vectors > 1
   Cost cost_;
 };

@@ -121,21 +121,7 @@ void SpmvKernel<S, I>::setup(const RunContext& ctx) {
     return;
   }
 
-  // Random x, never constant: a constant vector removes all cancellation and
-  // would flatter any reduced-precision comparison. Fixed seed, reported in
-  // the record. Always drawn in fp64, then converted: see make_random_x().
-  x_ = make_random_x<S>("slako::x", op_.num_cols(), ctx.seed);
-  y_ = vec_t(Kokkos::view_alloc("slako::y", Kokkos::WithoutInitializing), op_.num_rows());
-  Kokkos::deep_copy(y_, S{0});
-
-  if (op_.reorder() != Reorder::Natural) {
-    xp_ = vec_t(Kokkos::view_alloc("slako::x_perm", Kokkos::WithoutInitializing),
-                op_.num_cols());
-    yp_ = vec_t(Kokkos::view_alloc("slako::y_perm", Kokkos::WithoutInitializing),
-                op_.num_rows());
-    op_.to_permuted(x_, xp_);
-    Kokkos::deep_copy(yp_, S{0});
-  }
+  buf_ = VectorBuffers<S, I>(op_, ctx.seed);
 
   using csr_handle_t =
       KokkosSparse::SPMVHandle<exec_space, typename op_t::crs_t, vec_t, vec_t>;
@@ -165,20 +151,16 @@ void SpmvKernel<S, I>::run() {
   //
   // The handle is passed by pointer (see the overload in
   // KokkosSparse_spmv.hpp): .get() on the unique_ptr, no dereference.
-  const bool permuted = op_.reorder() != Reorder::Natural;
-  const vec_t x = permuted ? xp_ : x_;
-  const vec_t y = permuted ? yp_ : y_;
   if (ctx_.format == Format::Csr)
-    KokkosSparse::spmv(h_csr_.get(), "N", S{1}, op_.csr(), x, S{0}, y);
+    KokkosSparse::spmv(h_csr_.get(), "N", S{1}, op_.csr(), buf_.x(), S{0}, buf_.y());
   else
-    KokkosSparse::spmv(h_bsr_.get(), "N", S{1}, op_.bsr(), x, S{0}, y);
+    KokkosSparse::spmv(h_bsr_.get(), "N", S{1}, op_.bsr(), buf_.x(), S{0}, buf_.y());
 }
 
 template <class S, class I>
 result_view_t SpmvKernel<S, I>::result() const {
   if (mv_) return mv_->result();
-  if (op_.reorder() != Reorder::Natural) op_.from_permuted(yp_, y_);
-  return to_result<S>(y_, y64_);
+  return buf_.result(op_);
 }
 
 template <class S, class I>

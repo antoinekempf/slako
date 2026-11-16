@@ -5,6 +5,7 @@
 #include <slako/format/Operator.hpp>
 #include <slako/kernels/Kernel.hpp>
 #include <slako/kernels/MultiVector.hpp>
+#include <slako/kernels/VectorBuffers.hpp>
 
 namespace slako {
 
@@ -48,11 +49,7 @@ class SellSpmvKernel final : public Kernel {
  private:
   RunContext ctx_;
   op_t op_;
-  // x_/y_ in the matrix's natural numbering; xp_/yp_ when the operator is also
-  // symmetrically reordered (the `reorder` axis), as in the other kernels.
-  vec_t x_, y_;
-  vec_t xp_, yp_;
-  mutable result_view_t y64_;
+  VectorBuffers<Scalar, Index> buf_;     // x and y, and their permuted copies
   std::unique_ptr<MultiVectorPath> mv_;  // set iff num_vectors > 1
   Cost cost_;
 };

@@ -238,21 +238,7 @@ void SimdSpmvKernel<S, I>::setup(const RunContext& ctx) {
     return;
   }
 
-  // Same seed convention as SpmvKernel: fixed, random, reported, and drawn in
-  // fp64 whatever the point's scalar type (see make_random_x()).
-  x_ = make_random_x<S>("slako::x_simd", op_.num_cols(), ctx.seed);
-  y_ = vec_t(Kokkos::view_alloc("slako::y_simd", Kokkos::WithoutInitializing),
-             op_.num_rows());
-  Kokkos::deep_copy(y_, S{0});
-
-  if (op_.reorder() != Reorder::Natural) {
-    xp_ = vec_t(Kokkos::view_alloc("slako::x_simd_perm", Kokkos::WithoutInitializing),
-                op_.num_cols());
-    yp_ = vec_t(Kokkos::view_alloc("slako::y_simd_perm", Kokkos::WithoutInitializing),
-                op_.num_rows());
-    op_.to_permuted(x_, xp_);
-    Kokkos::deep_copy(yp_, S{0});
-  }
+  buf_ = VectorBuffers<S, I>(op_, ctx.seed);
 
   cost_ = op_.spmv_cost(*ctx.matrix);
   Kokkos::fence();
@@ -261,15 +247,13 @@ void SimdSpmvKernel<S, I>::setup(const RunContext& ctx) {
 template <class S, class I>
 void SimdSpmvKernel<S, I>::run() {
   if (mv_) return mv_->run();
-  const bool permuted = op_.reorder() != Reorder::Natural;
-  simd_single<S, I>(op_.csr(), permuted ? xp_ : x_, permuted ? yp_ : y_);
+  simd_single<S, I>(op_.csr(), buf_.x(), buf_.y());
 }
 
 template <class S, class I>
 result_view_t SimdSpmvKernel<S, I>::result() const {
   if (mv_) return mv_->result();
-  if (op_.reorder() != Reorder::Natural) op_.from_permuted(yp_, y_);
-  return to_result<S>(y_, y64_);
+  return buf_.result(op_);
 }
 
 template <class S, class I>

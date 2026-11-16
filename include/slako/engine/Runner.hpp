@@ -52,6 +52,10 @@ void check_registered(const ExperimentSpec&);
 // types -- with a clear message when a value has no mapping.
 RunContext build_context(const ExperimentSpec&, const RunSpec&);
 
+// Relative 2-norm bound a point must meet against the reference: the spec's
+// fp64 tolerance, or the looser fp32 one when the point or the reference is fp32.
+double verify_tolerance(const ExperimentSpec&, Arith point);
+
 // Releases the cache-flush buffer. Must be called before Kokkos::finalize,
 // like clear_matrix_cache: it is a static holding a View, hence destroyed too
 // late if left to process-exit cleanup.

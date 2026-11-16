@@ -1,0 +1,68 @@
+# SELL-C-sigma against CSR: what the padding costs and what sorting buys back.
+#
+# SELL-C-sigma stores slices of C rows column by column, each padded to its
+# longest row, so a SIMD unit (or a warp) walks C rows in lockstep. Padding is
+# real traffic and real arithmetic: how much of it there is depends on how
+# uneven the row lengths are inside a slice, and `sell_sigma` reduces it by
+# sorting rows by length inside windows of sigma rows first (1 = no sorting).
+# `fill_ratio` in each record is the padding: stored values over useful nonzeros.
+#
+# Needs a matrix with uneven rows, which is why it uses the FEM operator
+# (about 16 neighbours per node, 5 to 60 in practice) and not a DG one, whose
+# rows are all alike and pad to almost nothing. KokkosKernels 5.2.2 has no
+# multi-slice SELL SpMV (its SellMatrix is a single-slice ELLPACK), so the
+# format runs on SLAKO's own `spmv_sell` kernel; `spmv` runs CSR as the baseline.
+#
+# Sized for a laptop: 2 million nodes is too big for a quick run; 300 000 is
+# about 5M nonzeros. Raise `n` to leave the last-level cache (compare
+# `working_set_bytes` with `llc_bytes`). Run it on mains power, out of any
+# power-saving mode.
+schema: slako/experiment/v1
+name: sell_c_sigma
+
+description: >
+  SELL-C-sigma SpMV against CSR on an unstructured FEM operator, across the
+  slice height C and the sorting window sigma.
+
+matrices:
+  - id: fem_300k
+    source: fem_unstructured
+    params: {n: 300000, seed: 1, numbering: lexicographic}
+
+kernels: [spmv, spmv_sell]
+
+axes:
+  format: [csr, sell]
+  sell_c: [4, 8, 16, 32]
+  # 1 = rows stay in matrix order; larger windows sort more rows by length.
+  sell_sigma: [1, 64, 1024, 300000]
+  spmv_algorithm: [default]
+  arith: [fp64]
+  reorder: [natural]
+
+constraints:
+  # What only one kernel can run is pruned for the others, by naming the kernel.
+  - when:    {kernel: spmv_sell}
+    require: {format: sell}
+  - when:    {format: sell}
+    require: {kernel: spmv_sell}
+  # CSR has no C or sigma: keep a single copy of it, at the first value of each.
+  - when:    {format: csr}
+    require: {sell_c: 4, sell_sigma: 1}
+
+measure:
+  warmup: 20
+  repetitions: 100
+  min_time_s: 0.5
+  timeout_s: 120
+  statistic: median
+  flush_cache: false
+
+verify:
+  enabled: true
+  reference: {format: csr, sell_c: 4, sell_sigma: 1, spmv_algorithm: default,
+              arith: fp64, reorder: natural}
+  rel_2norm_tol: 1.0e-12
+
+output:
+  dir: results

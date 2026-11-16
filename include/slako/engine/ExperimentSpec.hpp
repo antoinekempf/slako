@@ -46,6 +46,11 @@ struct ExperimentSpec {
     bool enabled = true;
     std::map<std::string, std::string> reference;
     double rel_2norm_tol = 1e-12;
+    // Used instead when the point or the reference is fp32, which cannot meet
+    // an fp64 tolerance. The error to expect is a few times 6e-8 (fp32
+    // rounding of the values and of the accumulation); a wrong index or block
+    // is far above 1e-4.
+    double rel_2norm_tol_fp32 = 1e-4;
   };
 
   std::string name;

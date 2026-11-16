@@ -19,6 +19,13 @@ struct RunContext {
   Format format = Format::Csr;
   int block_size = 1;
   Arith arith = Arith::Fp64;
+  IndexType index_type = IndexType::Int32;
+  // Number of right-hand sides: 1 is SpMV, more is SpMM (y_j = A x_j).
+  int num_vectors = 1;
+  // Only read when format is Sell.
+  int sell_c = 8;
+  int sell_sigma = 1;
+  VectorLayout vector_layout = VectorLayout::Left;
   Reorder reorder = Reorder::Natural;
   SpmvAlgo algo = SpmvAlgo::Default;
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: CeCILL-B
 #pragma once
+#include <cstdint>
 #include <map>
 #include <string>
 
@@ -13,7 +14,15 @@
 
 namespace slako {
 
-// Device-resident operator in one concrete storage format.
+// Device-resident operator in one concrete storage format, with values of type
+// `Scalar` and indices (column indices and row offsets alike) of type `Index`.
+//
+// Scalar and Index are COMPILE-TIME parameters because KokkosKernels' matrix
+// and handle types carry them. The host ground truth (MatrixBundle) stays fp64
+// with 32-bit indices; build() converts values and indices to the target
+// widths, and that conversion is part of the timed setup. The four
+// combinations the `arith` and `index_type` axes can name are instantiated
+// explicitly in Operator.cpp; `Operator` is the fp64/int32 one.
 //
 // Design note: the block size is a RUNTIME value, not a template parameter.
 // BsrMatrix carries its block dimension at runtime, so templating on it would
@@ -23,31 +32,59 @@ namespace slako {
 //
 // The format tag is likewise runtime: the branch is taken once per run() call,
 // around a full spmv, so it is unmeasurable.
-class Operator {
+template <class Scalar, class Index>
+class OperatorT {
  public:
+  using scalar_type = Scalar;
+  using index_type = Index;
   using exec_space = Kokkos::DefaultExecutionSpace;
   using device_t = Kokkos::Device<exec_space, exec_space::memory_space>;
-  using vec_t = Kokkos::View<scalar_t*, exec_space>;
+  using vec_t = Kokkos::View<Scalar*, exec_space>;
 
-  using crs_t = KokkosSparse::CrsMatrix<scalar_t, ordinal_t, device_t, void, size_type>;
+  using crs_t = KokkosSparse::CrsMatrix<Scalar, Index, device_t, void, Index>;
   // Experimental namespace as of KokkosKernels 5.2.2: the BSR API is not yet
   // stabilised upstream. The alias is confined here, so a namespace move in a
   // later version touches one line of the project.
-  using bsr_t = KokkosSparse::Experimental::BsrMatrix<scalar_t, ordinal_t, device_t, void,
-                                                      size_type>;
+  using bsr_t =
+      KokkosSparse::Experimental::BsrMatrix<Scalar, Index, device_t, void, Index>;
+
+  // SELL-C-sigma storage. Slice s holds the C rows s*C .. s*C+C-1 (after the
+  // sigma-sort), column by column: entry j of row r of the slice is at
+  // slice_offsets(s) + j*C + r, so the C rows of one column are contiguous.
+  // Every slice is padded to the length of its longest row with explicit zeros
+  // (column = the row's last real column, so a padded entry reads nothing new
+  // from x); the last slice is padded to C rows. row_of_slot maps a sorted
+  // position to its original row and is empty when sigma == 1.
+  struct sell_t {
+    Index num_rows = 0;
+    Index c = 0;
+    Index sigma = 1;
+    Index num_slices = 0;
+    Index sell_nnz = 0;  // stored entries, padding included
+    Kokkos::View<Index*, exec_space> slice_offsets;
+    Kokkos::View<Index*, exec_space> entries;
+    Kokkos::View<Scalar*, exec_space> values;
+    Kokkos::View<Index*, exec_space> row_of_slot;
+  };
 
   // Builds the device operator from the host ground truth. Transfer and
   // conversion are timed and exposed through conversion_time_s(): they belong
   // to the setup phase, never to the kernel measurement.
   //
-  // With Reorder::Rcm the operator is B = P A P^T for a reverse Cuthill-McKee
-  // permutation P of the graph of BLOCKS (block_size rows per vertex; for CSR,
+  // With a Reorder other than Natural the operator is B = P A P^T for a
+  // permutation P of the graph of BLOCKS (reverse Cuthill-McKee, random or by
+  // degree) (block_size rows per vertex; for CSR,
   // block_size is 1 and that is the ordinary row graph). Each block moves
   // whole, so a BSR operator keeps its dense blocks and its fill_ratio. The
   // ordering cost is part of setup: it is in conversion_time_s() and,
   // separately, in reorder_time_s().
-  static Operator build(const MatrixBundle&, Format, int block_size,
-                        Reorder reorder = Reorder::Natural);
+  //
+  // Reorder::Random is seeded with `reorder_seed` (kernels pass
+  // RunContext::seed), so the same sweep point is the same permutation on every
+  // run and machine. The other orderings ignore it.
+  static OperatorT build(const MatrixBundle&, Format, int block_size,
+                         Reorder reorder = Reorder::Natural,
+                         std::uint64_t reorder_seed = 20260825, SellParams sell = {});
 
   Format format() const { return format_; }
   int block_size() const { return block_size_; }
@@ -62,14 +99,39 @@ class Operator {
   void to_permuted(const vec_t& x_nat, const vec_t& x_perm) const;
   void from_permuted(const vec_t& y_perm, const vec_t& y_nat) const;
 
+  // The same for multi-vectors, row by row: column j of x_nat goes to column j
+  // of x_perm. Any rank-2 views, whatever their layout.
+  template <class MV>
+  void to_permuted(const MV& x_nat, const MV& x_perm) const {
+    const auto p = new_of_old_;
+    const auto n = x_nat.extent(1);
+    Kokkos::parallel_for(
+        "slako::to_permuted_mv", Kokkos::RangePolicy<exec_space>(0, x_nat.extent(0)),
+        KOKKOS_LAMBDA(const ordinal_t i) {
+          for (std::size_t j = 0; j < n; ++j) x_perm(p(i), j) = x_nat(i, j);
+        });
+    Kokkos::fence();
+  }
+  template <class MV>
+  void from_permuted(const MV& y_perm, const MV& y_nat) const {
+    const auto p = new_of_old_;
+    const auto n = y_nat.extent(1);
+    Kokkos::parallel_for(
+        "slako::from_permuted_mv", Kokkos::RangePolicy<exec_space>(0, y_nat.extent(0)),
+        KOKKOS_LAMBDA(const ordinal_t i) {
+          for (std::size_t j = 0; j < n; ++j) y_nat(i, j) = y_perm(p(i), j);
+        });
+    Kokkos::fence();
+  }
+
   // Empty for Natural; otherwise reorder_time_s and the bandwidth after
   // reordering, for kernels to merge into their record.
   std::map<std::string, std::string> reorder_metadata() const;
 
-  ordinal_t num_rows() const;
-  ordinal_t num_cols() const;
+  Index num_rows() const;
+  Index num_cols() const;
 
-  // Values actually stored, structural block zeros included. Traffic is
+  // Values actually stored, structural block zeros and SELL padding included. Traffic is
   // computed from this, useful flops from MatrixBundle::nnz.
   double stored_values() const { return stored_values_; }
   double fill_ratio() const { return fill_ratio_; }  // stored / useful nnz; 1.0 for CSR
@@ -78,23 +140,39 @@ class Operator {
 
   const crs_t& csr() const { return csr_; }
   const bsr_t& bsr() const { return bsr_; }
+  const sell_t& sell() const { return sell_; }
 
   // Analytic cost of one spmv over this operator. See Result.hpp for the
   // useful-flops / real-bytes convention.
-  Cost spmv_cost(const MatrixBundle&) const;
+  // With num_vectors right-hand sides (SpMM) the matrix is read once and x and
+  // y are read and written num_vectors times: flops and the vector terms of
+  // the traffic scale with it, the matrix terms do not.
+  Cost spmv_cost(const MatrixBundle&, int num_vectors = 1) const;
 
  private:
   Format format_ = Format::Csr;
+  std::int64_t num_cols_ = 0;  // SELL only; CSR and BSR keep it in their matrix
   Reorder reorder_ = Reorder::Natural;
+  std::uint64_t reorder_seed_ = 0;
+  // The permutation is a host-computed int32 artefact used only outside the
+  // timed region; it does not follow `Index`.
   Kokkos::View<ordinal_t*, exec_space> new_of_old_;  // empty for Natural
   double reorder_time_s_ = 0.0;
-  ordinal_t reordered_bandwidth_ = 0;
+  ordinal_t reordered_bandwidth_ = 0;  // of the host matrix, always int32
   int block_size_ = 1;
   crs_t csr_;
   bsr_t bsr_;
+  sell_t sell_;
   double stored_values_ = 0.0;
   double fill_ratio_ = 1.0;
   double conversion_time_s_ = 0.0;
 };
+
+extern template class OperatorT<double, std::int32_t>;
+extern template class OperatorT<float, std::int32_t>;
+extern template class OperatorT<double, std::int64_t>;
+extern template class OperatorT<float, std::int64_t>;
+
+using Operator = OperatorT<scalar_t, ordinal_t>;
 
 }  // namespace slako

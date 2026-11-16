@@ -26,7 +26,8 @@ std::string join(const std::vector<std::string>& v) {
 }
 
 bool axis_value_ok(const std::string& axis, const std::string& value) {
-  if (axis == "block_size") {
+  if (axis == "block_size" || axis == "num_vectors" || axis == "sell_c" ||
+      axis == "sell_sigma") {
     if (value.empty()) return false;
     return std::all_of(value.begin(), value.end(),
                        [](unsigned char c) { return std::isdigit(c); }) &&
@@ -148,9 +149,12 @@ ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
   }
 
   if (const auto v = root["verify"]) {
-    only_keys(v, {"enabled", "reference", "rel_2norm_tol"}, "verify");
+    only_keys(v, {"enabled", "reference", "rel_2norm_tol", "rel_2norm_tol_fp32"},
+              "verify");
     if (v["enabled"]) s.verify.enabled = v["enabled"].as<bool>();
     if (v["rel_2norm_tol"]) s.verify.rel_2norm_tol = v["rel_2norm_tol"].as<double>();
+    if (v["rel_2norm_tol_fp32"])
+      s.verify.rel_2norm_tol_fp32 = v["rel_2norm_tol_fp32"].as<double>();
     s.verify.reference = string_map(v["reference"], "verify.reference");
   }
 
@@ -195,12 +199,14 @@ void ExperimentSpec::validate() const {
 
   // An axis missing from this table is a typo, not an extension: accepting it
   // silently would produce a truncated sweep that nobody notices.
-  static const std::set<std::string> known_axes{"format", "block_size", "arith",
-                                                "reorder", "spmv_algorithm"};
+  static const std::set<std::string> known_axes{
+      "format",     "block_size",  "sell_c",        "sell_sigma", "arith",
+      "index_type", "num_vectors", "vector_layout", "reorder",    "spmv_algorithm"};
   for (const auto& axis : axes) {
     if (!known_axes.count(axis.first))
       fail("unknown axis '" + axis.first +
-           "' (known: format, block_size, arith, reorder, spmv_algorithm)");
+           "' (known: format, block_size, sell_c, sell_sigma, arith, index_type, "
+           "num_vectors, vector_layout, reorder, spmv_algorithm)");
     if (axis.second.empty()) fail("axis '" + axis.first + "' has no values");
     for (const auto& v : axis.second)
       if (!axis_value_ok(axis.first, v)) {

@@ -36,19 +36,25 @@ class ConsoleReporter final : public Reporter {
     if (!header_) {
       os_ << std::left << std::setw(kMatrixW) << "matrix" << std::setw(kKernelW)
           << "kernel" << std::setw(5) << "fmt" << std::setw(4) << "bs" << std::setw(9)
-          << "reorder" << std::setw(18) << "algo" << std::right << std::setw(11)
-          << "time[ms]" << std::setw(10) << "GFLOP/s" << std::setw(10) << "GB/s_lo"
-          << std::setw(10) << "GB/s_hi" << std::setw(9) << "relMAD" << std::setw(8)
-          << "verif" << '\n';
+          << "reorder" << std::setw(6) << "arith" << std::setw(7) << "index"
+          << std::setw(4) << "nv" << std::setw(7) << "layout" << std::setw(11) << "sell"
+          << std::setw(18) << "algo" << std::right << std::setw(11) << "time[ms]"
+          << std::setw(10) << "GFLOP/s" << std::setw(10) << "GB/s_lo" << std::setw(10)
+          << "GB/s_hi" << std::setw(9) << "relMAD" << std::setw(8) << "verif" << '\n';
       header_ = true;
     }
     auto cfg = [&](const char* k) {
       auto it = r.config.find(k);
       return it == r.config.end() ? std::string("-") : it->second;
     };
+    // C/sigma of a SELL point, "-" otherwise.
+    const std::string sell =
+        cfg("format") == "sell" ? cfg("sell_c") + "/" + cfg("sell_sigma") : "-";
     os_ << std::left << std::setw(kMatrixW) << r.matrix_id << std::setw(kKernelW)
         << r.kernel << std::setw(5) << cfg("format") << std::setw(4) << cfg("block_size")
-        << std::setw(9) << cfg("reorder");
+        << std::setw(9) << cfg("reorder") << std::setw(6) << cfg("arith") << std::setw(7)
+        << cfg("index_type") << std::setw(4) << cfg("num_vectors") << std::setw(7)
+        << cfg("vector_layout") << std::setw(11) << sell;
     if (!r.ok) {
       os_ << "FAIL: " << r.error << '\n';
       return;

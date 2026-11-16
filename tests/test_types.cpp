@@ -4,13 +4,13 @@
 #include <slako/core/Types.hpp>
 
 int main() {
-  for (auto f : {slako::Format::Csr, slako::Format::Bsr}) {
+  for (auto f : {slako::Format::Csr, slako::Format::Bsr, slako::Format::Sell}) {
     slako::Format back;
     assert(slako::from_string(slako::to_string(f), back) && back == f);
   }
   slako::Format f;
   assert(!slako::from_string("ellpack", f));
-  assert(slako::accepted_values("format").size() == 2);
+  assert(slako::accepted_values("format").size() == 3);
   std::cout << "types: ok\n";
   return 0;
 }

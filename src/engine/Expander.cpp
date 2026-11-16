@@ -62,19 +62,24 @@ std::vector<RunSpec> expand(const ExperimentSpec& spec) {
     configs.swap(next);
   }
 
-  configs.erase(std::remove_if(configs.begin(), configs.end(),
-                               [&](const std::map<std::string, std::string>& c) {
-                                 for (const auto& con : spec.constraints)
-                                   if (!satisfies(c, con)) return true;
-                                 return false;
-                               }),
-                configs.end());
+  // Constraints are checked per kernel, with the kernel's name visible under the
+  // key `kernel`: a format only one kernel can run (`format: sell` and
+  // `spmv_sell`) is pruned for the others instead of failing at run time.
+  auto allowed = [&](const std::map<std::string, std::string>& c,
+                     const std::string& kernel) {
+    auto with_kernel = c;
+    with_kernel["kernel"] = kernel;
+    for (const auto& con : spec.constraints)
+      if (!satisfies(with_kernel, con)) return false;
+    return true;
+  };
 
   std::vector<RunSpec> out;
   out.reserve(spec.matrices.size() * spec.kernels.size() * configs.size());
   for (const auto& m : spec.matrices)
     for (const auto& k : spec.kernels)
-      for (const auto& c : configs) out.push_back(RunSpec{m.id, k.name, c});
+      for (const auto& c : configs)
+        if (allowed(c, k.name)) out.push_back(RunSpec{m.id, k.name, c});
   return out;
 }
 

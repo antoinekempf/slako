@@ -63,11 +63,16 @@ df = df.sort_values("provenance.timestamp_utc").drop_duplicates(
 | key | from | meaning |
 |---|---|---|
 | `conversion_time_s` | all kernels | host-to-device copy, CSR-to-BSR conversion and reordering |
-| `fill_ratio` | `spmv` | stored values / useful nonzeros. 1.0 for CSR; above 1 for a BSR block size that pads blocks with structural zeros |
-| `stored_values` | `spmv` | values actually stored, padding included |
+| `fill_ratio` | `spmv`, `spmv_sell` | stored values / useful nonzeros. 1.0 for CSR; above 1 for a BSR block size that pads blocks with structural zeros, and for SELL padding |
+| `stored_values` | `spmv`, `spmv_sell` | values actually stored, padding included |
+| `sell_c`, `sell_sigma`, `sell_slices` | `spmv_sell` | slice height, sorting window and number of slices of the SELL operator |
+| `num_vectors`, `vector_layout` | `spmv` | right-hand sides the point ran with and the layout of X and Y (the layout is meaningless for one vector) |
+| `arith`, `index_type` | `spmv`, `spmv_simd` | the value and index widths the point actually ran with, as opposed to the ones the config asked for |
 | `seed` | all kernels | seed of the random input vector, fixed so runs are comparable |
 | `simd_width` | `spmv_simd` | lanes of the SIMD type this build chose. **1 means the kernel ran scalar**: Kokkos was built without an architecture flag, and a comparison against `spmv` is not a SIMD comparison |
+| `simd_gather` | `spmv_simd` | `native` when `x` is fetched with Kokkos' gather (fp64), `emulated` when it is loaded lane by lane (fp32: Kokkos 5.2.2 has no usable fp32 gather on AVX2). Not the same kernel: keep it in mind when comparing fp32 and fp64 timings of `spmv_simd` |
 | `reorder_time_s` | when `reorder` is not `natural` | time to compute and apply the ordering |
+| `reorder_seed` | when `reorder` is `random` | seed of the random permutation |
 | `profile_bandwidth_reordered` | when `reorder` is not `natural` | profile bandwidth after reordering, to compare with `matrix_stats.profile_bandwidth` |
 | `truncated` | any | the point hit `timeout_s` and has fewer repetitions than requested |
 

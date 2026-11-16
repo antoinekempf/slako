@@ -25,9 +25,12 @@ rather than run a different experiment from the one you wrote
 | file | what it answers |
 |---|---|
 | `experiments/v0_spmv.yaml` | CSR versus BSR, across block size, on a DG-Q3 operator |
+| `experiments/precision_and_index_width.yaml` | what fp32 values and 32-bit indices buy, for CSR and BSR, against the bandwidth model |
+| `experiments/spmm_num_vectors.yaml` | how throughput moves with the number of right-hand sides and the layout of the multi-vectors, for CSR and BSR |
+| `experiments/sell_c_sigma.yaml` | what SELL-C-sigma padding costs and what sorting buys back, against CSR, on an unstructured FEM operator |
 | `experiments/rcm_reordering.yaml` | what a reverse Cuthill-McKee ordering buys, on an unstructured FEM operator, from a random and from a sweep numbering |
 
-Both are meant as templates. Read their comments: they explain the choice of
+All are meant as templates. Read their comments: they explain the choice of
 sizes, which matters (a result about the cache regime depends on whether the
 vector fits in cache).
 
@@ -73,7 +76,8 @@ verify:
   enabled: true
   reference: {format: csr, block_size: 1, spmv_algorithm: default,
               arith: fp64, reorder: natural}
-  rel_2norm_tol: 1.0e-12
+  rel_2norm_tol: 1.0e-12         # used for fp64 points
+  rel_2norm_tol_fp32: 1.0e-4     # used when the point or the reference is fp32 (optional)
 
 output:
   dir: results                   # relative to where you run slako_engine
@@ -85,20 +89,47 @@ Every axis value is read as a string; `block_size: [4]` and `["4"]` are the same
 
 | axis | values | notes |
 |---|---|---|
-| `format` | `csr`, `bsr` | |
+| `format` | `csr`, `bsr`, `sell` | `sell` is SELL-C-sigma (sliced ELLPACK), run only by the `spmv_sell` kernel: KokkosKernels' `spmv` refuses it. Needs `block_size` 1 |
+| `sell_c` | 1 to 64 | rows per slice, for `sell` (default 8). The slice is stored column by column, so a SIMD unit or a warp walks `C` rows in lockstep; every slice is padded to its longest row |
+| `sell_sigma` | any positive integer | for `sell` (default 1): rows are sorted by decreasing length inside windows of `sigma` consecutive rows before slicing, to cut the padding. 1 is no sorting; a window of the whole matrix is the most a sort can do. With `sigma` > 1 the kernel writes `y` through the row permutation, and that indirect write is in the timed region |
 | `block_size` | any positive integer | must be 1 for `csr`; must divide the row count for `bsr` |
 | `spmv_algorithm` | `default`, `fast_setup`, `native`, `native_merge_path` | KokkosKernels' SpMV algorithms. `native_merge_path` is rejected by KokkosKernels for BSR: prune it with a constraint |
-| `arith` | `fp64` | the only value today; kept so records stay joinable when others arrive |
-| `reorder` | `natural`, `rcm` | `rcm` is reverse Cuthill-McKee; for `bsr` it is computed on the graph of blocks, so blocks move whole |
+| `arith` | `fp64`, `fp32` | width of the stored values and of `x` and `y`. The matrix is always generated or read in fp64 and converted when the operator is built; the conversion is part of `setup_time_s`. `x` is always drawn in fp64 and then converted, so an fp32 point and the fp64 reference see the same vector and differ only by rounding |
+| `index_type` | `int32`, `int64` | width of the column indices **and** of the row offsets. 64-bit indices increase the traffic of the same matrix: this axis measures that cost, it does not lift the size limit (matrix sources still produce 32-bit-indexed matrices) |
+| `num_vectors` | any positive integer | number of right-hand sides: 1 is SpMV, more is SpMM (`Y = A X`, X and Y with that many columns). Column `j` of X is drawn from `seed + j`, independently of the count, so column 0 is always the vector of the single-vector reference. Supported by `spmv`; `spmv_simd` refuses more than 1 |
+| `vector_layout` | `left`, `right` | layout of X and Y when `num_vectors` > 1: `left` is column-major (each vector contiguous, KokkosKernels' native layout), `right` is row-major (the values of one row contiguous). At one vector they are the same, so prune the duplicates with `when: {num_vectors: 1}` / `require: {vector_layout: left}` |
+| `reorder` | `natural`, `rcm`, `random`, `degree` | symmetric reorderings `P A P^T`, all computed on the graph of blocks for `bsr` so blocks move whole. `rcm`: reverse Cuthill-McKee, lowers the bandwidth. `random`: a seeded random permutation (the sweep point's `seed`, reported as `reorder_seed`), the worst numbering and a baseline. `degree`: block rows by increasing number of neighbouring blocks, stable; groups rows of similar length and does nothing for locality |
 
 An axis you leave out takes its first/default value (`csr`, 1, `default`,
-`fp64`, `natural`).
+`fp64`, `int32`, 1, `left`, `natural`; `sell_c` 8, `sell_sigma` 1).
+
+`arith` and `index_type` apply to `spmv`, `spmv_simd` and `spmv_sell`;
+`num_vectors` and `vector_layout` to `spmv`; `sell_c` and `sell_sigma` to
+`spmv_sell`. The cost model (`bytes_min`,
+`bytes_max`) follows the widths of the operator that ran. A kernel you write
+must honour `arith`, `index_type` and `num_vectors` and report them in `metadata()`, or refuse
+them in `setup()`: asking for a value other than the default from a kernel that
+does neither fails the point instead of labelling fp64 single-vector numbers as
+fp32 or multi-vector ones.
 
 ### Constraints
 
 `when` is matched against a sweep point; if it matches, every key of `require`
 must hold or the point is dropped. Use them to remove combinations that cannot
 exist (CSR with a block size) instead of letting them fail at run time.
+
+The kernel's name is visible to constraints under the key `kernel`, so a format
+only one kernel can run is pruned for the others in the same experiment:
+
+```yaml
+kernels: [spmv, spmv_sell]
+axes: {format: [csr, sell], sell_c: [4, 8], sell_sigma: [1, 64]}
+constraints:
+  - {when: {kernel: spmv_sell}, require: {format: sell}}
+  - {when: {format: sell},      require: {kernel: spmv_sell}}
+  # CSR has no C or sigma: keep a single copy, at the first value of each.
+  - {when: {format: csr},       require: {sell_c: 4, sell_sigma: 1}}
+```
 
 ### Verification
 
@@ -107,12 +138,22 @@ relative 2-norm computed on the device. The reference configuration must itself
 be part of the sweep; `validate` refuses the file otherwise, because a sweep
 that runs unverified and finds out at the end is worse than one that does not
 start. Kernels return their result in the matrix's natural numbering, so a
-reordered point verifies against a natural one without special handling.
+reordered point verifies against a natural one without special handling. A
+multi-vector point returns column 0 of Y for this comparison; its other columns
+are checked inside the kernel against a single-vector SpMV of the same operator
+(not against the reference, which has one column), and a wrong column fails the
+point with a message naming it.
 
 `verify.reference` may only name axes that appear in `axes`; a reference that
 mentions an axis you left out matches nothing, and `validate` says so.
 
-A point whose result is outside `rel_2norm_tol` is recorded with
+fp32 cannot meet an fp64 tolerance, so a point whose `arith` is `fp32`, or
+whose reference is, is held to `rel_2norm_tol_fp32` instead (default `1e-4`, and
+never tighter than `rel_2norm_tol`). The error to expect is a few times 1e-7; a
+wrong index or block is orders of magnitude above either bound. Keep the
+reference in fp64.
+
+A point whose result is outside its tolerance is recorded with
 `verification.passed: false`. It is still written: a fast wrong kernel is
 something to see, not to hide.
 

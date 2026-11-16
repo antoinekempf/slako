@@ -1,42 +1,202 @@
 // SPDX-License-Identifier: CeCILL-B
 #include <slako/format/Operator.hpp>
 
+#include <algorithm>
+#include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
+#include <vector>
 
 #include <slako/io/Permutation.hpp>
 
 namespace slako {
+namespace {
 
-ordinal_t Operator::num_rows() const {
-  return (format_ == Format::Csr) ? csr_.numRows() : bsr_.numRows() * block_size_;
+// Host view of the ground truth -> device view of the target element type. When
+// the types already match this is a plain deep_copy; otherwise the narrowing or
+// widening happens on the host first (setup, untimed by contract, but counted
+// in conversion_time_s).
+template <class DeviceView, class HostView>
+DeviceView to_device(const char* label, const HostView& src) {
+  using T = typename DeviceView::non_const_value_type;
+  using SrcT = typename HostView::non_const_value_type;
+  DeviceView out(Kokkos::view_alloc(std::string(label), Kokkos::WithoutInitializing),
+                 src.extent(0));
+  if constexpr (std::is_same_v<T, SrcT>) {
+    Kokkos::deep_copy(out, src);
+  } else {
+    Kokkos::View<T*, Kokkos::HostSpace> tmp(
+        Kokkos::view_alloc("slako::convert_tmp", Kokkos::WithoutInitializing),
+        src.extent(0));
+    for (std::size_t i = 0; i < src.extent(0); ++i) tmp(i) = static_cast<T>(src(i));
+    Kokkos::deep_copy(out, tmp);
+  }
+  return out;
 }
 
-ordinal_t Operator::num_cols() const {
-  return (format_ == Format::Csr) ? csr_.numCols() : bsr_.numCols() * block_size_;
+// SELL-C-sigma from the host CSR (after any reordering). See
+// OperatorT::sell_t for the layout.
+template <class S, class I>
+typename OperatorT<S, I>::sell_t build_sell(const MatrixBundle::host_crs_t& A, int c,
+                                            int sigma) {
+  using sell_t = typename OperatorT<S, I>::sell_t;
+  const std::int64_t n = A.numRows();
+  const auto row_map = A.graph.row_map;
+  const auto cols = A.graph.entries;
+  const auto vals = A.values;
+  auto len = [&](std::int64_t i) {
+    return static_cast<std::int64_t>(row_map(i + 1) - row_map(i));
+  };
+
+  // sigma-sort: inside each window of sigma consecutive rows, longest first
+  // (stable, so equal lengths keep their order).
+  std::vector<std::int64_t> order(n);
+  for (std::int64_t i = 0; i < n; ++i) order[i] = i;
+  if (sigma > 1)
+    for (std::int64_t w = 0; w < n; w += sigma)
+      std::stable_sort(order.begin() + w,
+                       order.begin() + std::min<std::int64_t>(w + sigma, n),
+                       [&](std::int64_t a, std::int64_t b) { return len(a) > len(b); });
+
+  const std::int64_t ns = (n + c - 1) / c;
+  std::vector<std::int64_t> offsets(ns + 1, 0);
+  for (std::int64_t s = 0; s < ns; ++s) {
+    std::int64_t width = 0;
+    for (int r = 0; r < c; ++r) {
+      const std::int64_t slot = s * c + r;
+      if (slot < n) width = std::max(width, len(order[slot]));
+    }
+    offsets[s + 1] = offsets[s] + c * width;
+  }
+  const std::int64_t total = offsets[ns];
+  if (total > static_cast<std::int64_t>(std::numeric_limits<I>::max()))
+    throw std::runtime_error("slako: SELL storage (" + std::to_string(total) +
+                             " entries with padding) does not fit the index type; use "
+                             "index_type int64");
+
+  Kokkos::View<I*, Kokkos::HostSpace> h_off(
+      Kokkos::view_alloc(std::string("slako::sell_off_h"), Kokkos::WithoutInitializing),
+      ns + 1);
+  Kokkos::View<I*, Kokkos::HostSpace> h_ent(
+      Kokkos::view_alloc(std::string("slako::sell_ent_h"), Kokkos::WithoutInitializing),
+      total);
+  Kokkos::View<S*, Kokkos::HostSpace> h_val(
+      Kokkos::view_alloc(std::string("slako::sell_val_h"), Kokkos::WithoutInitializing),
+      total);
+  for (std::int64_t s = 0; s <= ns; ++s) h_off(s) = static_cast<I>(offsets[s]);
+
+  for (std::int64_t s = 0; s < ns; ++s) {
+    const std::int64_t base = offsets[s];
+    const std::int64_t width = (offsets[s + 1] - base) / c;
+    for (int r = 0; r < c; ++r) {
+      const std::int64_t slot = s * c + r;
+      const std::int64_t row = slot < n ? order[slot] : -1;
+      const std::int64_t l = row >= 0 ? len(row) : 0;
+      I last_col = 0;
+      for (std::int64_t j = 0; j < width; ++j) {
+        const std::int64_t idx = base + j * c + r;
+        if (j < l) {
+          const auto k = row_map(row) + j;
+          last_col = static_cast<I>(cols(k));
+          h_ent(idx) = last_col;
+          h_val(idx) = static_cast<S>(vals(k));
+        } else {
+          h_ent(idx) = last_col;  // padding: reads the same x entry, adds 0
+          h_val(idx) = S{0};
+        }
+      }
+    }
+  }
+
+  sell_t out;
+  out.num_rows = static_cast<I>(n);
+  out.c = c;
+  out.sigma = sigma;
+  out.num_slices = static_cast<I>(ns);
+  out.sell_nnz = static_cast<I>(total);
+  auto to_dev = [](const char* label, const auto& host) {
+    using T = typename std::remove_reference_t<decltype(host)>::non_const_value_type;
+    Kokkos::View<T*, Kokkos::DefaultExecutionSpace> dev(
+        Kokkos::view_alloc(std::string(label), Kokkos::WithoutInitializing),
+        host.extent(0));
+    Kokkos::deep_copy(dev, host);
+    return dev;
+  };
+  out.slice_offsets = to_dev("slako::sell_offsets", h_off);
+  out.entries = to_dev("slako::sell_entries", h_ent);
+  out.values = to_dev("slako::sell_values", h_val);
+
+  if (sigma > 1) {
+    Kokkos::View<I*, Kokkos::HostSpace> h_row(
+        Kokkos::view_alloc(std::string("slako::sell_row_h"), Kokkos::WithoutInitializing),
+        n);
+    for (std::int64_t i = 0; i < n; ++i) h_row(i) = static_cast<I>(order[i]);
+    out.row_of_slot = to_dev("slako::sell_row_of_slot", h_row);
+  }
+  return out;
 }
 
-Operator Operator::build(const MatrixBundle& m, Format f, int block_size,
-                         Reorder reorder) {
+}  // namespace
+
+template <class S, class I>
+I OperatorT<S, I>::num_rows() const {
+  switch (format_) {
+    case Format::Csr:
+      return csr_.numRows();
+    case Format::Bsr:
+      return bsr_.numRows() * block_size_;
+    default:
+      return sell_.num_rows;
+  }
+}
+
+template <class S, class I>
+I OperatorT<S, I>::num_cols() const {
+  switch (format_) {
+    case Format::Csr:
+      return csr_.numCols();
+    case Format::Bsr:
+      return bsr_.numCols() * block_size_;
+    default:
+      return static_cast<I>(num_cols_);
+  }
+}
+
+template <class S, class I>
+OperatorT<S, I> OperatorT<S, I>::build(const MatrixBundle& m, Format f, int block_size,
+                                       Reorder reorder, std::uint64_t reorder_seed,
+                                       SellParams sell) {
   // Validated up front, before any heavy work, so the message names the
   // offending configuration rather than a failure deep inside KokkosKernels.
-  if (f == Format::Csr && block_size != 1)
-    throw std::runtime_error("slako: CSR requires block_size=1 (got " +
+  if ((f == Format::Csr || f == Format::Sell) && block_size != 1)
+    throw std::runtime_error("slako: " + to_string(f) + " requires block_size=1 (got " +
                              std::to_string(block_size) + ")");
+  if (f == Format::Sell) {
+    if (sell.c < 1 || sell.c > kSellMaxC)
+      throw std::runtime_error("slako: sell_c must be between 1 and " +
+                               std::to_string(kSellMaxC) + " (got " +
+                               std::to_string(sell.c) + ")");
+    if (sell.sigma < 1)
+      throw std::runtime_error("slako: sell_sigma must be >= 1 (got " +
+                               std::to_string(sell.sigma) + ")");
+  }
   if (f == Format::Bsr && (block_size <= 0 || m.rows % block_size != 0))
     throw std::runtime_error("slako: block_size=" + std::to_string(block_size) +
                              " does not divide the row count (" + std::to_string(m.rows) +
                              ")");
 
-  Operator op;
+  OperatorT op;
   op.format_ = f;
   op.block_size_ = block_size;
   op.reorder_ = reorder;
+  op.reorder_seed_ = reorder_seed;
 
   Kokkos::Timer timer;
 
-  // Natural order: the bundle's matrix as is. Rcm: its symmetric permutation
-  // P A P^T, computed on the host (the ordering algorithm is sequential in
+  // Natural order: the bundle's matrix as is. Otherwise its symmetric
+  // permutation P A P^T, computed on the host (the ordering algorithm is sequential in
   // KokkosKernels) and timed on its own as reorder_time_s.
   //
   // The ordering is computed on the graph of BLOCKS (one vertex per block row,
@@ -45,9 +205,22 @@ Operator Operator::build(const MatrixBundle& m, Format f, int block_size,
   // order. For CSR, block_size is 1 and this is the ordinary scalar graph.
   MatrixBundle::host_crs_t reordered;
   const MatrixBundle::host_crs_t* src = &m.A;
-  if (reorder == Reorder::Rcm) {
+  if (reorder != Reorder::Natural) {
     Kokkos::Timer reorder_timer;
-    const perm_t perm = rcm_permutation(m.A, block_size);
+    perm_t perm;
+    switch (reorder) {
+      case Reorder::Rcm:
+        perm = rcm_permutation(m.A, block_size);
+        break;
+      case Reorder::Random:
+        perm = random_permutation(m.A, block_size, reorder_seed);
+        break;
+      case Reorder::Degree:
+        perm = degree_permutation(m.A, block_size);
+        break;
+      default:
+        throw std::runtime_error("slako: unhandled reorder");
+    }
     reordered = permute_symmetric(m.A, perm);
     src = &reordered;
     op.reordered_bandwidth_ = profile_bandwidth(reordered);
@@ -60,21 +233,26 @@ Operator Operator::build(const MatrixBundle& m, Format f, int block_size,
     op.reorder_time_s_ = reorder_timer.seconds();
   }
 
-  // Host to device copy. The device CrsMatrix is built from the host views;
-  // deep_copy is explicit so the transfer sits in the timed setup phase
-  // rather than hidden inside a constructor.
-  typename crs_t::row_map_type::non_const_type rowmap(
-      Kokkos::view_alloc("rowmap", Kokkos::WithoutInitializing),
-      src->graph.row_map.extent(0));
-  typename crs_t::index_type::non_const_type entries(
-      Kokkos::view_alloc("entries", Kokkos::WithoutInitializing),
-      src->graph.entries.extent(0));
-  typename crs_t::values_type::non_const_type values(
-      Kokkos::view_alloc("values", Kokkos::WithoutInitializing), src->values.extent(0));
+  if (f == Format::Sell) {
+    op.num_cols_ = m.cols;
+    op.sell_ = build_sell<S, I>(*src, sell.c, sell.sigma);
+    op.stored_values_ = static_cast<double>(op.sell_.sell_nnz);
+    op.fill_ratio_ = m.nnz ? op.stored_values_ / static_cast<double>(m.nnz) : 1.0;
+    Kokkos::fence();
+    op.conversion_time_s_ = timer.seconds();
+    return op;
+  }
 
-  Kokkos::deep_copy(rowmap, src->graph.row_map);
-  Kokkos::deep_copy(entries, src->graph.entries);
-  Kokkos::deep_copy(values, src->values);
+  // Host to device copy, converting values and indices to this operator's
+  // widths. The device CrsMatrix is built from device views; the copy is
+  // explicit so the transfer sits in the timed setup phase rather than hidden
+  // inside a constructor.
+  const auto rowmap = to_device<typename crs_t::row_map_type::non_const_type>(
+      "rowmap", src->graph.row_map);
+  const auto entries = to_device<typename crs_t::index_type::non_const_type>(
+      "entries", src->graph.entries);
+  const auto values =
+      to_device<typename crs_t::values_type::non_const_type>("values", src->values);
 
   crs_t device_csr("slako::A_csr", m.rows, m.cols, m.nnz, values, rowmap, entries);
 
@@ -101,7 +279,8 @@ Operator Operator::build(const MatrixBundle& m, Format f, int block_size,
   return op;
 }
 
-void Operator::to_permuted(const vec_t& x_nat, const vec_t& x_perm) const {
+template <class S, class I>
+void OperatorT<S, I>::to_permuted(const vec_t& x_nat, const vec_t& x_perm) const {
   const auto p = new_of_old_;
   Kokkos::parallel_for(
       "slako::to_permuted", Kokkos::RangePolicy<exec_space>(0, x_nat.extent(0)),
@@ -109,7 +288,8 @@ void Operator::to_permuted(const vec_t& x_nat, const vec_t& x_perm) const {
   Kokkos::fence();
 }
 
-void Operator::from_permuted(const vec_t& y_perm, const vec_t& y_nat) const {
+template <class S, class I>
+void OperatorT<S, I>::from_permuted(const vec_t& y_perm, const vec_t& y_nat) const {
   const auto p = new_of_old_;
   Kokkos::parallel_for(
       "slako::from_permuted", Kokkos::RangePolicy<exec_space>(0, y_nat.extent(0)),
@@ -117,32 +297,52 @@ void Operator::from_permuted(const vec_t& y_perm, const vec_t& y_nat) const {
   Kokkos::fence();
 }
 
-std::map<std::string, std::string> Operator::reorder_metadata() const {
+template <class S, class I>
+std::map<std::string, std::string> OperatorT<S, I>::reorder_metadata() const {
   if (reorder_ == Reorder::Natural) return {};
-  return {{"reorder_time_s", std::to_string(reorder_time_s_)},
-          {"profile_bandwidth_reordered", std::to_string(reordered_bandwidth_)}};
+  std::map<std::string, std::string> md = {
+      {"reorder_time_s", std::to_string(reorder_time_s_)},
+      {"profile_bandwidth_reordered", std::to_string(reordered_bandwidth_)}};
+  if (reorder_ == Reorder::Random) md["reorder_seed"] = std::to_string(reorder_seed_);
+  return md;
 }
 
-Cost Operator::spmv_cost(const MatrixBundle& m) const {
+template <class S, class I>
+Cost OperatorT<S, I>::spmv_cost(const MatrixBundle& m, int num_vectors) const {
+  const double nv = static_cast<double>(num_vectors);
   const double nnz_useful = static_cast<double>(m.nnz);
   const double rows = static_cast<double>(m.rows);
   const double cols = static_cast<double>(m.cols);
-  const double sv = sizeof(scalar_t);
-  const double si = sizeof(ordinal_t);
-  const double so = sizeof(size_type);
+  // Widths of THIS operator, not of the host ground truth: fp32 or 64-bit
+  // indices change the traffic, and that is what the model must show.
+  const double sv = sizeof(S);
+  const double si = sizeof(I);  // column index
+  const double so = sizeof(I);  // row offset
 
   Cost c;
   // USEFUL work, identical for CSR and BSR on the same matrix: a BSR run that
   // pads its blocks with structural zeros is therefore penalised, never
   // credited for arithmetic on zeros.
-  c.flops = 2.0 * nnz_useful;
+  c.flops = 2.0 * nnz_useful * nv;
 
-  if (format_ == Format::Csr) {
+  if (format_ == Format::Sell) {
+    // Padding is real traffic: every stored entry is read, zeros included. The
+    // slice offsets are per slice, and the row permutation (only when sigma
+    // sorts) is read once per row to place y.
+    const double slices = static_cast<double>(sell_.num_slices);
+    const double perm = sell_.sigma > 1 ? rows * si : 0.0;
+    c.bytes_min = stored_values_ * (sv + si) + (slices + 1) * so + perm +
+                  nv * (rows * sv + cols * sv);
+    c.bytes_max = stored_values_ * (sv + si) + (slices + 1) * so + perm +
+                  nv * (stored_values_ * sv + rows * sv);
+  } else if (format_ == Format::Csr) {
     // Compulsory traffic: values + column indices + rowmap + writing y + one
     // full read of x (perfect reuse).
-    c.bytes_min = stored_values_ * (sv + si) + (rows + 1) * so + rows * sv + cols * sv;
+    c.bytes_min =
+        stored_values_ * (sv + si) + (rows + 1) * so + nv * (rows * sv + cols * sv);
     // Worst case: one read of x per nonzero, no reuse at all.
-    c.bytes_max = stored_values_ * (sv + si + sv) + (rows + 1) * so + rows * sv;
+    c.bytes_max = stored_values_ * (sv + si) + (rows + 1) * so +
+                  nv * (stored_values_ * sv + rows * sv);
   } else {
     const double b = static_cast<double>(block_size_);
     const double blocks = stored_values_ / (b * b);
@@ -150,15 +350,20 @@ Cost Operator::spmv_cost(const MatrixBundle& m) const {
     // BSR: one column index and one rowmap entry per BLOCK, not per nonzero.
     // That is precisely the metadata saving the format brings, and it must
     // appear in the model or the bandwidth comparison becomes meaningless.
-    c.bytes_min =
-        stored_values_ * sv + blocks * si + (block_rows + 1) * so + rows * sv + cols * sv;
+    c.bytes_min = stored_values_ * sv + blocks * si + (block_rows + 1) * so +
+                  nv * (rows * sv + cols * sv);
     // Worst case: x reloaded per block, i.e. b values per block. Note that
     // this bound converges toward bytes_min as b grows, because a wide block
     // mechanically reuses x -- that is the expected behaviour, not a bug.
-    c.bytes_max = stored_values_ * sv + blocks * si + (block_rows + 1) * so + rows * sv +
-                  blocks * b * sv;
+    c.bytes_max = stored_values_ * sv + blocks * si + (block_rows + 1) * so +
+                  nv * (rows * sv + blocks * b * sv);
   }
   return c;
 }
+
+template class OperatorT<double, std::int32_t>;
+template class OperatorT<float, std::int32_t>;
+template class OperatorT<double, std::int64_t>;
+template class OperatorT<float, std::int64_t>;
 
 }  // namespace slako

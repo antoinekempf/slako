@@ -7,6 +7,14 @@ compatible bumps its schema, not just the release number.
 
 ## Unreleased
 
+**Fixed**
+- Verification could not fail by omission, but it could pass by it: a result whose
+  size differed from the reference's was compared as nothing and recorded as
+  `performed: false, passed: true`. A wrong size now fails the point, and `passed`
+  is true only when the comparison was made and within tolerance.
+- `verify.reference` can name the `kernel`, so the reference of an experiment with
+  several kernels no longer depends on the order they are listed in.
+
 **Added**
 - `arith` axis: `fp32` next to `fp64`. The matrix is still read or generated in
   fp64 and converted when the operator is built; `x` is drawn in fp64 and

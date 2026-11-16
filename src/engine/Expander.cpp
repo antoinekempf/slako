@@ -10,16 +10,20 @@
 namespace slako {
 namespace {
 
+// Whether `cfg` has `key` set to one of `accepted`.
+bool has_one_of(const std::map<std::string, std::string>& cfg, const std::string& key,
+                const std::vector<std::string>& accepted) {
+  const auto it = cfg.find(key);
+  return it != cfg.end() &&
+         std::find(accepted.begin(), accepted.end(), it->second) != accepted.end();
+}
+
 bool satisfies(const std::map<std::string, std::string>& cfg,
                const ExperimentSpec::Constraint& c) {
-  for (const auto& kv : c.when) {
-    auto it = cfg.find(kv.first);
-    if (it == cfg.end() || it->second != kv.second) return true;
-  }
-  for (const auto& kv : c.require) {
-    auto it = cfg.find(kv.first);
-    if (it == cfg.end() || it->second != kv.second) return false;
-  }
+  for (const auto& kv : c.when)
+    if (!has_one_of(cfg, kv.first, kv.second)) return true;  // does not apply
+  for (const auto& kv : c.require)
+    if (!has_one_of(cfg, kv.first, kv.second)) return false;
   return true;
 }
 
@@ -101,6 +105,16 @@ std::map<std::string, int> reference_indices(const ExperimentSpec& spec,
   for (std::size_t i = 0; i < sweep.size(); ++i) {
     bool match = true;
     for (const auto& kv : spec.verify.reference) {
+      // `kernel` is not an axis but, as in the constraints, it can be named: with
+      // several kernels the reference is otherwise "the first point that
+      // matches", which depends on the order they are listed in.
+      if (kv.first == "kernel") {
+        if (sweep[i].kernel != kv.second) {
+          match = false;
+          break;
+        }
+        continue;
+      }
       auto it = sweep[i].config.find(kv.first);
       if (it == sweep[i].config.end() || it->second != kv.second) {
         match = false;

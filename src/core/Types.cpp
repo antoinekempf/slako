@@ -12,8 +12,10 @@ const std::map<E, std::string>& table();
 
 template <>
 const std::map<Format, std::string>& table() {
-  static const std::map<Format, std::string> t{
-      {Format::Csr, "csr"}, {Format::Bsr, "bsr"}, {Format::Sell, "sell"}};
+  static const std::map<Format, std::string> t{{Format::Csr, "csr"},
+                                               {Format::Bsr, "bsr"},
+                                               {Format::Sell, "sell"},
+                                               {Format::Ell, "ell"}};
   return t;
 }
 

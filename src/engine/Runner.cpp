@@ -223,7 +223,9 @@ RunRecord Runner::execute_one(const RunSpec& rs, const result_view_t& reference)
 
     if (spec_.verify.enabled && reference.size() > 0) {
       rec.verification = compare(kernel->result(), reference);
+      // A comparison that was not made cannot have passed.
       rec.verification.passed =
+          rec.verification.performed &&
           rec.verification.rel_2norm <= verify_tolerance(spec_, ctx.arith);
     }
     rec.ok = true;

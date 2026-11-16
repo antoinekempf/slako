@@ -15,12 +15,24 @@ using scalar_t = double;
 // csr and bsr: KokkosKernels' matrices. sell: sliced ELLPACK (SELL-C-sigma),
 // SLAKO's own storage -- KokkosKernels 5.2.2 has only a one-slice ELLPACK -- and
 // run by the `spmv_sell` kernel.
-enum class Format { Csr, Bsr, Sell };
+//
+// ell: ELLPACK, every row padded to the longest row of the whole matrix, stored
+// column by column. It is KokkosKernels' own SellMatrix (which holds a single
+// slice) and runs on KokkosKernels' `spmv`; it is the one-slice limit of sell, and
+// the reason that one is SLAKO's own.
+enum class Format { Csr, Bsr, Sell, Ell };
 
 // Parameters of Format::Sell. c: rows per slice (the SIMD-friendly height; 1 to
 // kSellMaxC). sigma: rows are sorted by decreasing length inside windows of
 // sigma consecutive rows before slicing, to cut the padding; 1 means no sorting.
 inline constexpr int kSellMaxC = 64;
+// spmv_simd SpMM keeps one SIMD accumulator per vector, in registers or close to
+// them, so that the matrix is read once: that many vectors at most.
+inline constexpr int kSimdMaxVectors = 16;
+// SELL SpMM keeps one partial sum per (row of the slice, vector) in a local array
+// so that the matrix is read once whatever the vector count: sell_c times
+// num_vectors must fit.
+inline constexpr int kSellMaxAccumulators = 1024;
 struct SellParams {
   int c = 8;
   int sigma = 1;

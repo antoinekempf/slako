@@ -7,6 +7,44 @@ compatible bumps its schema, not just the release number.
 
 ## Unreleased
 
+**Added**
+- `arith` axis: `fp32` next to `fp64`. The matrix is still read or generated in
+  fp64 and converted when the operator is built; `x` is drawn in fp64 and
+  converted so an fp32 point and the fp64 reference see the same vector. fp32
+  points are verified against `verify.rel_2norm_tol_fp32` (default `1e-4`).
+- `index_type` axis: `int32` or `int64`, for the column indices and the row
+  offsets together. It changes the traffic of the same matrix; it does not
+  lift the 32-bit size limit of the matrix sources.
+- The cost model follows the widths of the operator that ran, and `notes`
+  carries `arith` and `index_type`. `spmv_simd` also reports `simd_gather`
+  (`native` for fp64, `emulated` for fp32: Kokkos 5.2.2 has no usable fp32
+  gather on AVX2).
+- A kernel asked for a non-default `arith`, `index_type` or `num_vectors` that
+  does not report it fails the point instead of mislabelling its numbers.
+- `num_vectors` axis (SpMM, `Y = A X` with that many columns) and
+  `vector_layout` (`left` column-major, `right` row-major) for `spmv`. One
+  vector keeps the previous rank-1 path. Column 0 is compared with the
+  single-vector reference; the other columns are checked against a
+  single-vector SpMV of the same operator, and a wrong column fails the point.
+  The cost model counts the matrix once and x and y per vector. `spmv_simd`
+  refuses `num_vectors` > 1.
+- `reorder` values `random` (a seeded random permutation, the same on every
+  platform, a baseline for `rcm`) and `degree` (block rows by increasing
+  degree, stable). Both work on the graph of blocks like `rcm`, for CSR and BSR;
+  `random` reports its seed as `reorder_seed`.
+- `format: sell`, SELL-C-sigma, with `sell_c` (slice height, 1 to 64) and
+  `sell_sigma` (sorting window), run by a new hand-rolled `spmv_sell` kernel
+  (KokkosKernels 5.2.2 only has a single-slice ELLPACK). Padding is counted in
+  `stored_values` and `fill_ratio` and as traffic, not as flops. `spmv` refuses
+  `sell`. Reports `sell_c`, `sell_sigma` and `sell_slices`.
+- Constraints can name the kernel (`when: {kernel: spmv_sell}`), so a format
+  only one kernel can run is pruned for the others instead of failing at run
+  time.
+- `experiments/sell_c_sigma.yaml`, `experiments/precision_and_index_width.yaml` and
+  `experiments/spmm_num_vectors.yaml`.
+- The console table has `arith`, `index`, `nv`, `layout` and `sell` (C/sigma)
+  columns.
+
 **Fixed**
 - The git commit in the provenance is now resolved when building, not when
   CMake configures, so it no longer goes stale after a commit. `-dirty` now also

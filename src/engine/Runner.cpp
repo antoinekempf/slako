@@ -2,6 +2,7 @@
 #include <slako/engine/Runner.hpp>
 
 #include <unistd.h>
+#include <algorithm>
 #include <iostream>
 #include <stdexcept>
 
@@ -56,6 +57,30 @@ void flush_cache() {
   keep = sink;
 }
 
+// A record carries the axis values it was asked for, so a kernel that ignored
+// `arith`, `index_type` or `num_vectors` would write fp64 single-vector numbers
+// under an fp32 or multi-vector label. A
+// kernel must either honour the axis and say so in metadata(), or refuse it in
+// setup(). The defaults are exempt: a kernel written before these axes existed
+// does what the default means.
+void check_widths_reported(const std::string& kernel, const RunSpec& rs,
+                           const std::map<std::string, std::string>& reported) {
+  // vector_layout is not checked: it only matters when num_vectors > 1, and a
+  // kernel that ignores num_vectors already fails on that.
+  const std::pair<const char*, const char*> defaults[] = {
+      {"arith", "fp64"}, {"index_type", "int32"}, {"num_vectors", "1"}};
+  for (const auto& [axis, fallback] : defaults) {
+    const auto asked = rs.config.find(axis);
+    if (asked == rs.config.end() || asked->second == fallback) continue;
+    const auto got = reported.find(axis);
+    if (got == reported.end() || got->second != asked->second)
+      throw std::runtime_error("slako: kernel '" + kernel + "' did not report " + axis +
+                               "=" + asked->second +
+                               " (it must honour the axis and say so in metadata(), "
+                               "or refuse it in setup())");
+  }
+}
+
 template <class E>
 E parse_axis(const std::map<std::string, std::string>& cfg, const char* key, E fallback) {
   auto it = cfg.find(key);
@@ -68,6 +93,18 @@ E parse_axis(const std::map<std::string, std::string>& cfg, const char* key, E f
 }
 
 }  // namespace
+
+// fp32 cannot meet an fp64 tolerance, and the comparison is against a
+// reference that may itself be fp32: either one being fp32 selects the looser
+// bound. A bug (wrong index, wrong block) shows up orders of magnitude above
+// either bound, so the verification stays meaningful.
+double verify_tolerance(const ExperimentSpec& spec, Arith point) {
+  const auto ref = spec.verify.reference.find("arith");
+  const bool fp32 = point == Arith::Fp32 ||
+                    (ref != spec.verify.reference.end() && ref->second == "fp32");
+  return fp32 ? std::max(spec.verify.rel_2norm_tol, spec.verify.rel_2norm_tol_fp32)
+              : spec.verify.rel_2norm_tol;
+}
 
 void clear_flush_buffer() { flush_buffer() = {}; }
 
@@ -99,11 +136,21 @@ RunContext build_context(const ExperimentSpec& spec, const RunSpec& rs) {
   ctx.options = kernel_entry->params;
   ctx.format = parse_axis(rs.config, "format", Format::Csr);
   ctx.arith = parse_axis(rs.config, "arith", Arith::Fp64);
+  ctx.index_type = parse_axis(rs.config, "index_type", IndexType::Int32);
+  ctx.vector_layout = parse_axis(rs.config, "vector_layout", VectorLayout::Left);
   ctx.reorder = parse_axis(rs.config, "reorder", Reorder::Natural);
   ctx.algo = parse_axis(rs.config, "spmv_algorithm", SpmvAlgo::Default);
 
   auto bs = rs.config.find("block_size");
   ctx.block_size = (bs == rs.config.end()) ? 1 : std::stoi(bs->second);
+
+  auto sc = rs.config.find("sell_c");
+  if (sc != rs.config.end()) ctx.sell_c = std::stoi(sc->second);
+  auto ss = rs.config.find("sell_sigma");
+  if (ss != rs.config.end()) ctx.sell_sigma = std::stoi(ss->second);
+
+  auto nv = rs.config.find("num_vectors");
+  ctx.num_vectors = (nv == rs.config.end()) ? 1 : std::stoi(nv->second);
   return ctx;
 }
 
@@ -135,6 +182,7 @@ RunRecord Runner::execute_one(const RunSpec& rs, const result_view_t& reference)
     kernel->setup(ctx);
     Kokkos::fence();
     rec.setup_time_s = timer.seconds();
+    check_widths_reported(rs.kernel, rs, kernel->metadata());
 
     for (int i = 0; i < spec_.measure.warmup; ++i) kernel->warmup();
     Kokkos::fence();
@@ -164,7 +212,8 @@ RunRecord Runner::execute_one(const RunSpec& rs, const result_view_t& reference)
 
     if (spec_.verify.enabled && reference.size() > 0) {
       rec.verification = compare(kernel->result(), reference);
-      rec.verification.passed = rec.verification.rel_2norm <= spec_.verify.rel_2norm_tol;
+      rec.verification.passed =
+          rec.verification.rel_2norm <= verify_tolerance(spec_, ctx.arith);
     }
     rec.ok = true;
   } catch (const std::exception& e) {

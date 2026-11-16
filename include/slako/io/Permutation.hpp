@@ -32,6 +32,20 @@ MatrixBundle::host_crs_t permute_symmetric(const MatrixBundle::host_crs_t& A,
 // verifiable), only a poorer one.
 perm_t rcm_permutation(const MatrixBundle::host_crs_t& A, int block_size = 1);
 
+// A uniformly random permutation of the blocks (Fisher-Yates over a
+// std::mt19937_64 seeded with `seed`), expanded to rows like rcm_permutation.
+// Only the raw output of mt19937_64 is used, which the standard fully
+// specifies: the same seed gives the same permutation on every platform.
+// (std::shuffle and std::uniform_int_distribution are implementation-defined.)
+perm_t random_permutation(const MatrixBundle::host_crs_t& A, int block_size,
+                          std::uint64_t seed);
+
+// Blocks sorted by increasing degree in the graph of blocks (number of distinct
+// block columns of the block row), ties kept in their original order, expanded
+// to rows like rcm_permutation. Locality is left to chance: this only groups
+// block rows of similar length.
+perm_t degree_permutation(const MatrixBundle::host_crs_t& A, int block_size = 1);
+
 // Max |i - j| over the nonzeros of A.
 ordinal_t profile_bandwidth(const MatrixBundle::host_crs_t& A);
 

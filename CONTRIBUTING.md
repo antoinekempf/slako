@@ -52,6 +52,16 @@ count) declares it in the experiment YAML rather than as a new axis:
 a key ever looks at it -- the same free-form, uninterpreted pattern
 `matrices[].params` already uses for a `MatrixSource`.
 
+A kernel must honour the `arith`, `index_type` and `num_vectors` axes
+(`RunContext::arith`, `index_type`, `num_vectors`) and report the ones it ran
+with in `metadata()` (`arith`, `index_type`, `num_vectors`), or refuse them in
+`setup()`: the runner fails any point that asks for a non-default value from a
+kernel that does neither. The two
+in-tree kernels are templates on `<Scalar, Index>` behind a
+`TypeDispatchedKernel`; see `kernels/TypeDispatch.hpp`, and use
+`make_random_x` and `to_result` (`kernels/KernelUtil.hpp`) so that `x` and the
+returned result stay fp64-comparable across widths.
+
 The contract that matters:
 
 - `setup()` is untimed by contract, but measured and reported

@@ -2,8 +2,11 @@
 #include <slako/io/Permutation.hpp>
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
+#include <random>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -109,6 +112,70 @@ BlockGraph block_graph(const MatrixBundle::host_crs_t& A, int b) {
 }
 
 }  // namespace
+
+namespace {
+
+void check_block_size(const MatrixBundle::host_crs_t& A, int block_size,
+                      const char* what) {
+  if (block_size <= 0 || A.numRows() % block_size != 0)
+    throw std::runtime_error(
+        std::string("slako: ") + what + " block_size=" + std::to_string(block_size) +
+        " does not divide the row count (" + std::to_string(A.numRows()) + ")");
+}
+
+// block_new_of_old[I] = position of block I; rows i*b+k -> pi(i)*b+k.
+perm_t expand_block_permutation(const std::vector<ordinal_t>& block_new_of_old,
+                                int block_size, ordinal_t rows, const char* label) {
+  perm_t p(Kokkos::view_alloc(std::string(label), Kokkos::WithoutInitializing), rows);
+  for (std::size_t I = 0; I < block_new_of_old.size(); ++I)
+    for (int k = 0; k < block_size; ++k)
+      p(I * block_size + k) = block_new_of_old[I] * block_size + k;
+  return p;
+}
+
+}  // namespace
+
+perm_t random_permutation(const MatrixBundle::host_crs_t& A, int block_size,
+                          std::uint64_t seed) {
+  check_block_size(A, block_size, "random reorder");
+  const ordinal_t n_blocks = A.numRows() / block_size;
+  std::vector<ordinal_t> order(n_blocks);
+  for (ordinal_t I = 0; I < n_blocks; ++I) order[I] = I;
+
+  std::mt19937_64 rng(seed);
+  // Fisher-Yates from the end. The modulo bias is below 2^-40 for any size
+  // that fits in memory.
+  for (ordinal_t i = n_blocks - 1; i > 0; --i)
+    std::swap(order[i], order[static_cast<ordinal_t>(rng() % (i + 1))]);
+  return expand_block_permutation(order, block_size, A.numRows(), "slako::random");
+}
+
+perm_t degree_permutation(const MatrixBundle::host_crs_t& A, int block_size) {
+  check_block_size(A, block_size, "degree reorder");
+  const ordinal_t n_blocks = A.numRows() / block_size;
+
+  // Degree of a block row: distinct block columns over its scalar rows.
+  std::vector<ordinal_t> degree(n_blocks);
+  if (block_size == 1) {
+    for (ordinal_t I = 0; I < n_blocks; ++I)
+      degree[I] = static_cast<ordinal_t>(A.graph.row_map(I + 1) - A.graph.row_map(I));
+  } else {
+    const BlockGraph g = block_graph(A, block_size);
+    for (ordinal_t I = 0; I < n_blocks; ++I)
+      degree[I] = static_cast<ordinal_t>(g.row_map(I + 1) - g.row_map(I));
+  }
+
+  // by_degree[r] = the block that goes to position r. Stable, so equal degrees
+  // keep their relative order.
+  std::vector<ordinal_t> by_degree(n_blocks);
+  for (ordinal_t I = 0; I < n_blocks; ++I) by_degree[I] = I;
+  std::stable_sort(by_degree.begin(), by_degree.end(),
+                   [&](ordinal_t a, ordinal_t b) { return degree[a] < degree[b]; });
+
+  std::vector<ordinal_t> new_of_old(n_blocks);
+  for (ordinal_t r = 0; r < n_blocks; ++r) new_of_old[by_degree[r]] = r;
+  return expand_block_permutation(new_of_old, block_size, A.numRows(), "slako::degree");
+}
 
 perm_t rcm_permutation(const MatrixBundle::host_crs_t& A, int block_size) {
   if (block_size <= 0 || A.numRows() % block_size != 0)

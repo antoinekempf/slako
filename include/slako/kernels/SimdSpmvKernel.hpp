@@ -31,14 +31,21 @@ namespace slako {
 // larger exercise (SIMD across dense b×b blocks rather than across ragged
 // row nonzeros) -- left for later rather than folded in here.
 //
+// Templated on Scalar and Index like SpmvKernel (the registered kernel is a
+// TypeDispatchedKernel). The SIMD width is per scalar type: `simd_width` in the
+// record is the one this point ran with, so an fp32 point reports twice the
+// lanes of an fp64 one where the hardware allows.
+//
 // Host execution spaces only (Serial, OpenMP): Kokkos::Experimental::reduce
 // and gather are used inside the parallel loop, and this kernel has not been
 // built or run against a device backend (CUDA, HIP, SYCL). See README's
 // Scope section.
+template <class Scalar, class Index>
 class SimdSpmvKernel final : public Kernel {
  public:
   using exec_space = Kokkos::DefaultExecutionSpace;
-  using vec_t = Kokkos::View<scalar_t*, exec_space>;
+  using op_t = OperatorT<Scalar, Index>;
+  using vec_t = typename op_t::vec_t;
 
   std::string name() const override { return "spmv_simd"; }
 
@@ -50,11 +57,12 @@ class SimdSpmvKernel final : public Kernel {
 
  private:
   RunContext ctx_;
-  Operator op_;
+  op_t op_;
   // Same convention as SpmvKernel: x_/y_ natural, xp_/yp_ used by run() when
   // the operator is reordered.
   vec_t x_, y_;
   vec_t xp_, yp_;
+  mutable result_view_t y64_;  // fp64 copy of y_, only used when Scalar != fp64
   Cost cost_;
 };
 

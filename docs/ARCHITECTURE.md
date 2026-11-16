@@ -14,20 +14,85 @@ The consequence: results are expressed in terms of a named upstream version,
 which is what makes them actionable in an upstream issue. A framework with its
 own hand-rolled SpMV can only report on itself.
 
-## Block size is runtime, not a template parameter
+## Block size is runtime; value and index widths are compile-time
 
 `KokkosSparse::Experimental::BsrMatrix` carries its block dimension at runtime.
-Templating on it would multiply instantiations and build time for no gain.
-Together with fp64-only scope, this removes the need for compile-time dispatch
-machinery entirely: the format branch is taken once per `run()`, around a full
-SpMV, and is unmeasurable.
+Templating on it would multiply instantiations and build time for no gain: the
+format branch is taken once per `run()`, around a full SpMV, and is
+unmeasurable.
 
-When reduced precision arrives, the extension point is an *arithmetic policy*
-(`storage_t` / `compute_t` / `accum_t` / `slices`) rather than a scalar type.
-Ozaki splitting is not a scalar: it is fp64 storage, lower-precision products
-and a slice count. Modelling it as a scalar type forces every kernel to fork;
-modelling it as a policy keeps one kernel body and lets the cost model count
-`slices²` products honestly.
+The value type and the index type are different: KokkosKernels' matrix and
+handle types carry them, so `arith` (fp64, fp32) and `index_type` (int32, int64)
+are template parameters. `OperatorT<Scalar, Index>` and the kernels
+(`SpmvKernel<Scalar, Index>`, `SimdSpmvKernel<Scalar, Index>`) are templates, the
+four combinations are instantiated explicitly (`Operator.cpp`), and
+`Operator` remains the fp64/int32 alias. Because the registry creates a kernel
+by name before the point's configuration is known, what it registers is a
+`TypeDispatchedKernel` that picks the instantiation in `setup()` and forwards
+the rest: one extra virtual call per `run()`, around a full SpMV.
+
+Three decisions follow from the host ground truth staying fp64 with 32-bit
+indices (`MatrixBundle`):
+
+- `Operator::build` converts values and indices, and that is counted in
+  `conversion_time_s`.
+- `x` is drawn in fp64 and converted, and `Kernel::result()` is always fp64, so
+  every point is compared with the same reference in the same type.
+- Index width is a traffic study, not a capacity feature: sources still build
+  32-bit-indexed matrices.
+
+## SELL-C-sigma is SLAKO's own, on its own kernel
+
+KokkosKernels 5.2.2 has a `SellMatrix`, but it holds a single slice (its
+constructor rejects `rows_per_slice < nrows`, with a comment saying proper
+slicing is not supported yet): it is plain ELLPACK, padded to the longest row of
+the whole matrix, with no sorting and a generic CPU loop. So there is no
+multi-slice SELL SpMV to wrap, and `format=sell` is built by SLAKO
+(`OperatorT::sell_t`) and run by its own `spmv_sell` kernel. `spmv` refuses
+`sell` explicitly rather than treat it as BSR.
+
+Layout: slice `s` holds `C` rows column by column (entry `j` of slice row `r` at
+`slice_offsets(s) + j*C + r`), so for each column the `C` values are contiguous
+and the matching `x` entries are a gather. A slice is padded to its longest
+row; the padding is explicit zeros whose column is the row's last real column,
+so the kernel needs no branch and a padded entry touches no new part of `x`. The
+last slice is padded to `C` rows. `sigma` sorts rows by length inside windows
+before slicing; the kernel then writes `y(row_of_slot(slot))`, so the indirect
+write is part of the timed kernel, as in any SELL-C-sigma SpMV that returns `y`
+in the matrix's own numbering.
+
+The cost model counts padding as traffic (`stored_values` includes it) and not
+as work (`flops` stays `2 * nnz`), so a padded format is penalised the way a
+padded BSR block is. The row permutation is counted only when `sigma` > 1.
+`spmv_sell` takes one vector and `block_size` 1, and composes with the
+symmetric `reorder` axis (SELL is built from the reordered matrix).
+
+`C` is limited to 64 (a fixed array of partial sums per slice). Only host
+execution spaces have been run, though the kernel uses plain Kokkos.
+
+## SpMM is a path of `spmv`, not a kernel
+
+`num_vectors` > 1 makes `spmv` hand KokkosKernels rank-2 views. A single vector
+keeps the rank-1 path it always had, so results recorded before the axis existed
+stay comparable. The layout of the views is a runtime choice (`vector_layout`)
+over a compile-time view type, hence the small `SpmvMultiVector` interface with
+one implementation per layout.
+
+Two conventions to keep in mind when reading SpMM numbers. First, the cost
+model counts the matrix once and x and y `num_vectors` times (`flops` scale with
+the count), so `GFLOP/s` is useful work per second and `GB/s` stays comparable
+with the single-vector figures. Second, verification: the reference has one
+column, so column 0 of Y is compared with it and the other columns are checked
+inside the kernel, untimed, against a single-vector SpMV of the same operator
+(on the operator's own numbering, so a reordered point is covered too).
+
+Mixed precision is the next thing that does not fit a single scalar type. When
+it arrives, the extension point is an *arithmetic policy* (`storage_t` /
+`compute_t` / `accum_t` / `slices`) rather than another scalar. Ozaki splitting
+is not a scalar: it is fp64 storage, lower-precision products and a slice count.
+Modelling it as a scalar type forces every kernel to fork; modelling it as a
+policy keeps one kernel body and lets the cost model count `slices²` products
+honestly. `Arith` and `Scalar` here are the storage width only.
 
 ## Setup is measured, and reported separately
 
@@ -55,18 +120,29 @@ running on `P A P^T` produces `y` in the permuted numbering. The axis was
 present in the schema and in `run_id` before any non-trivial value existed, so
 enabling `rcm` left earlier result files joinable.
 
-Design, as implemented for `rcm` (CSR and BSR):
+Design, as implemented for `rcm`, `random` and `degree` (CSR and BSR):
 
-- `Operator::build(..., Reorder::Rcm)` computes the ordering on the host with
-  `KokkosGraph::Experimental::graph_rcm` (a sequential algorithm), applies it
+- `Operator::build(..., reorder)` computes the ordering on the host, applies it
   to the matrix, and reports its cost as `reorder_time_s`, separately from the
-  rest of setup.
+  rest of setup. `rcm` uses `KokkosGraph::Experimental::graph_rcm` (a sequential
+  algorithm). `random` is a Fisher-Yates shuffle seeded with the sweep point's
+  `seed` (reported as `reorder_seed`), built only on the raw output of
+  `std::mt19937_64`, which the standard specifies, so the permutation is the
+  same on every platform; `std::shuffle` and `std::uniform_int_distribution`
+  are implementation-defined and are not used. `degree` is a stable sort of the
+  block rows by their number of neighbouring blocks.
+- The three do different jobs. `rcm` is the one meant to help: it lowers the
+  bandwidth. `random` is the worst numbering and a baseline to measure `rcm`
+  against, whatever the natural one happens to be. `degree` leaves locality to
+  chance and groups block rows of similar length: it is for what depends on row
+  length (SIMD, padded formats), not for the cache.
 - The ordering is computed on the graph of **blocks** (one vertex per block row
   of `block_size` rows) and expanded to rows, so a BSR block moves whole and
   stays dense and aligned: `fill_ratio` is unchanged by the reordering. For CSR
   `block_size` is 1 and this is the plain row graph. `graph_rcm` knows nothing
   about blocks -- it orders whatever symmetric graph it is handed -- so the
-  block structure is entirely SLAKO's to supply. A per-row ordering of a block
+  block structure is entirely SLAKO's to supply, and `random` and `degree` do
+  the same. A per-row ordering of a block
   matrix would scatter the rows of each block and defeat the format; that is
   what this avoids.
 - Kernels keep `x` and `y` in the **natural** numbering. In `setup()` they

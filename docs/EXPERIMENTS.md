@@ -119,6 +119,11 @@ fp32 or multi-vector ones.
 must hold or the point is dropped. Use them to remove combinations that cannot
 exist (CSR with a block size) instead of letting them fail at run time.
 
+A value on either side may be a list, meaning "any of these", so a format that
+two kernels can run does not need one constraint per kernel:
+`{when: {format: sell}, require: {kernel: [spmv_sell, spmv_sell_simd]}}`. A scalar
+is the one accepted value, as before; an empty list is an error.
+
 The kernel's name is visible to constraints under the key `kernel`, so a format
 only one kernel can run is pruned for the others in the same experiment:
 

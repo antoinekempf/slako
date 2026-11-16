@@ -43,6 +43,8 @@ compatible bumps its schema, not just the release number.
   (KokkosKernels 5.2.2 only has a single-slice ELLPACK). Padding is counted in
   `stored_values` and `fill_ratio` and as traffic, not as flops. `spmv` refuses
   `sell`. Reports `sell_c`, `sell_sigma` and `sell_slices`.
+- A constraint's `when` and `require` values may be lists ("any of these"), as in
+  `require: {kernel: [spmv_sell, spmv_sell_simd]}`; a scalar keeps its meaning.
 - Constraints can name the kernel (`when: {kernel: spmv_sell}`), so a format
   only one kernel can run is pruned for the others instead of failing at run
   time.

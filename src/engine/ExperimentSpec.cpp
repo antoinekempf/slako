@@ -69,6 +69,26 @@ std::map<std::string, std::string> string_map(const YAML::Node& n,
   return m;
 }
 
+// A constraint's map: each value is a scalar (the one accepted value) or a list
+// of scalars (any of them).
+std::map<std::string, std::vector<std::string>> constraint_map(const YAML::Node& n,
+                                                               const std::string& where) {
+  std::map<std::string, std::vector<std::string>> m;
+  if (!n) return m;
+  if (!n.IsMap()) fail("expected a map at " + where);
+  for (const auto& kv : n) {
+    const auto key = kv.first.as<std::string>();
+    auto& values = m[key];
+    if (kv.second.IsSequence()) {
+      for (const auto& v : kv.second) values.push_back(scalar(v, where + "." + key));
+      if (values.empty()) fail(where + "." + key + " is an empty list");
+    } else {
+      values.push_back(scalar(kv.second, where + "." + key));
+    }
+  }
+  return m;
+}
+
 }  // namespace
 
 ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
@@ -128,8 +148,8 @@ ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
   for (const auto& c : root["constraints"]) {
     only_keys(c, {"when", "require"}, "constraints[]");
     Constraint con;
-    con.when = string_map(c["when"], "constraints[].when");
-    con.require = string_map(c["require"], "constraints[].require");
+    con.when = constraint_map(c["when"], "constraints[].when");
+    con.require = constraint_map(c["require"], "constraints[].require");
     if (con.when.empty() || con.require.empty())
       fail("a constraint requires both 'when' and 'require'");
     s.constraints.push_back(std::move(con));

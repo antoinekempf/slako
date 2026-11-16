@@ -9,16 +9,20 @@
 namespace slako {
 namespace {
 
+// Whether `cfg` has `key` set to one of `accepted`.
+bool has_one_of(const std::map<std::string, std::string>& cfg, const std::string& key,
+                const std::vector<std::string>& accepted) {
+  const auto it = cfg.find(key);
+  return it != cfg.end() &&
+         std::find(accepted.begin(), accepted.end(), it->second) != accepted.end();
+}
+
 bool satisfies(const std::map<std::string, std::string>& cfg,
                const ExperimentSpec::Constraint& c) {
-  for (const auto& kv : c.when) {
-    auto it = cfg.find(kv.first);
-    if (it == cfg.end() || it->second != kv.second) return true;
-  }
-  for (const auto& kv : c.require) {
-    auto it = cfg.find(kv.first);
-    if (it == cfg.end() || it->second != kv.second) return false;
-  }
+  for (const auto& kv : c.when)
+    if (!has_one_of(cfg, kv.first, kv.second)) return true;  // does not apply
+  for (const auto& kv : c.require)
+    if (!has_one_of(cfg, kv.first, kv.second)) return false;
   return true;
 }
 

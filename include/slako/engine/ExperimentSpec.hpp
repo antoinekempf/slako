@@ -24,9 +24,12 @@ struct ExperimentSpec {
     std::map<std::string, std::string> params;
   };
 
+  // Every key maps to the values it accepts: a scalar in the YAML is the one
+  // value, a list is "any of these". `when` applies when every key's value is one
+  // of its list; `require` holds when every key's value is one of its list.
   struct Constraint {
-    std::map<std::string, std::string> when;
-    std::map<std::string, std::string> require;
+    std::map<std::string, std::vector<std::string>> when;
+    std::map<std::string, std::vector<std::string>> require;
   };
 
   struct Measure {

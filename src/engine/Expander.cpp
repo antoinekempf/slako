@@ -91,6 +91,16 @@ std::map<std::string, int> reference_indices(const ExperimentSpec& spec,
   for (std::size_t i = 0; i < sweep.size(); ++i) {
     bool match = true;
     for (const auto& kv : spec.verify.reference) {
+      // `kernel` is not an axis but, as in the constraints, it can be named: with
+      // several kernels the reference is otherwise "the first point that
+      // matches", which depends on the order they are listed in.
+      if (kv.first == "kernel") {
+        if (sweep[i].kernel != kv.second) {
+          match = false;
+          break;
+        }
+        continue;
+      }
       auto it = sweep[i].config.find(kv.first);
       if (it == sweep[i].config.end() || it->second != kv.second) {
         match = false;

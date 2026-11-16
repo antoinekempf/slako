@@ -5,7 +5,7 @@ does -- there is no C++ test matrix behind this, only this fixture.
 """
 import json
 
-from slako.aggregate import load, speedup
+from slako.aggregate import flag_unsteady, load, speedup
 
 
 def _record(matrix_id, fmt, block_size, gflops):
@@ -92,3 +92,101 @@ def test_speedup_by_can_require_matching_block_size(tmp_path):
     out = speedup(df, baseline={"cfg.format": "csr"}, by=["matrix_id", "cfg.block_size"])
     bsr2 = out[out["cfg.block_size"] == "2"]
     assert bsr2["speedup"].isna().all()  # no csr row at block_size=2 to match
+
+
+def _env_record(run_id, probe_before, probe_after, **env):
+    r = _record("m1", "csr", 1, 10.0)
+    r["run_id"] = run_id
+    drift = 100.0 * (probe_after - probe_before) / probe_before
+    r["environment"] = {
+        "clock_probe_before": f"{probe_before:.4f}",
+        "clock_probe_after": f"{probe_after:.4f}",
+        "clock_probe_drift_pct": f"{drift:.1f}",
+        "power_source": "ac", "low_power_mode": "off",
+        "cpu_governor": "n/a", "cpu_speed_limit": "unknown",
+    }
+    r["environment"].update(env)
+    r["provenance"].update({"cpu_model": "cpuA", "exec_space": "Serial", "concurrency": 1})
+    return r
+
+
+def _frame(tmp_path, records):
+    p = tmp_path / "r.jsonl"
+    p.write_text("".join(json.dumps(r) + "\n" for r in records))
+    return load(str(p))
+
+
+def test_flag_unsteady_leaves_a_steady_file_alone(tmp_path):
+    df = _frame(tmp_path, [_env_record(f"p{i}", 3.00, 3.01) for i in range(4)])
+    out = flag_unsteady(df)
+    assert not out["unsteady"].any()
+    assert (out["unsteady_reason"] == "").all()
+    assert len(out) == len(df)  # it marks, it does not drop
+
+
+def test_flag_unsteady_catches_a_clock_that_moved_during_the_point(tmp_path):
+    out = flag_unsteady(_frame(tmp_path, [_env_record("steady", 3.0, 3.0),
+                                          _env_record("moved", 3.0, 2.4)]))
+    flags = out.set_index("run_id")["unsteady"]
+    assert not flags["steady"] and flags["moved"]
+    assert "moved during the point" in out.set_index("run_id").loc["moved", "unsteady_reason"]
+
+
+def test_flag_unsteady_catches_a_machine_that_was_slow_the_whole_point(tmp_path):
+    # no drift inside either point, but the second ran at 60% of the best speed
+    out = flag_unsteady(_frame(tmp_path, [_env_record("fast", 3.0, 3.0),
+                                          _env_record("slow", 1.8, 1.8)]))
+    by = out.set_index("run_id")
+    assert not by.loc["fast", "unsteady"] and by.loc["slow", "unsteady"]
+    assert "below the best seen" in by.loc["slow", "unsteady_reason"]
+
+
+def test_flag_unsteady_compares_a_machine_only_with_itself(tmp_path):
+    slow_machine = _env_record("b", 1.0, 1.0)
+    slow_machine["provenance"]["cpu_model"] = "cpuB"  # a slower CPU, steady
+    out = flag_unsteady(_frame(tmp_path, [_env_record("a", 3.0, 3.0), slow_machine]))
+    assert not out["unsteady"].any()
+
+
+def test_flag_unsteady_catches_a_state_the_os_reported_as_changed(tmp_path):
+    out = flag_unsteady(_frame(tmp_path, [
+        _env_record("a", 3.0, 3.0),
+        _env_record("b", 3.0, 3.0, power_source="ac->battery")]))
+    by = out.set_index("run_id")
+    assert not by.loc["a", "unsteady"]
+    assert by.loc["b", "unsteady"] and "power_source changed" in by.loc["b", "unsteady_reason"]
+
+
+def test_flag_unsteady_reports_every_reason(tmp_path):
+    out = flag_unsteady(_frame(tmp_path, [
+        _env_record("best", 3.0, 3.0),
+        _env_record("bad", 3.0, 1.5, low_power_mode="off->on")]))
+    reason = out.set_index("run_id").loc["bad", "unsteady_reason"]
+    assert reason.count(";") == 2  # moved, below the best, low_power_mode changed
+
+
+def test_flag_unsteady_uses_the_spread_across_rounds_when_present(tmp_path):
+    df = _frame(tmp_path, [_env_record("a", 3.0, 3.0), _env_record("b", 3.0, 3.0)])
+    df["time_spread_pct"] = [2.0, 30.0]
+    by = flag_unsteady(df).set_index("run_id")
+    assert not by.loc["a", "unsteady"] and by.loc["b", "unsteady"]
+
+
+def test_flag_unsteady_on_a_file_without_an_environment_block(tmp_path):
+    out = flag_unsteady(_frame(tmp_path, [_record("m1", "csr", 1, 10.0)]))
+    assert not out["unsteady"].any()
+
+
+def test_flag_unsteady_ignores_values_that_were_not_measured(tmp_path):
+    r = _env_record("a", 3.0, 3.0)
+    r["environment"].update({"clock_probe_after": "n/a", "clock_probe_drift_pct": "n/a"})
+    assert not flag_unsteady(_frame(tmp_path, [r]))["unsteady"].any()
+
+
+def test_flag_unsteady_thresholds_are_parameters(tmp_path):
+    df = _frame(tmp_path, [_env_record("a", 3.0, 3.0), _env_record("b", 3.0, 2.85)])
+    # 3.0 -> 2.85 is a drift of exactly -5.0% and 5% below the best: not past the
+    # default thresholds (drift 5%, slow 10%), past stricter ones.
+    assert not flag_unsteady(df)["unsteady"].any()
+    assert not flag_unsteady(df, drift_pct=10, slow_pct=20)["unsteady"].any()
+    assert flag_unsteady(df, drift_pct=1, slow_pct=1).set_index("run_id").loc["b", "unsteady"]

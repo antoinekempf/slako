@@ -15,7 +15,7 @@ from typing import Mapping, Sequence
 
 import pandas as pd
 
-__all__ = ["load", "speedup"]
+__all__ = ["load", "speedup", "flag_unsteady"]
 
 
 def load(path: str) -> pd.DataFrame:
@@ -44,6 +44,75 @@ def load(path: str) -> pd.DataFrame:
     df = df.rename(columns=lambda c: "cfg." + c[len("config."):]
                     if c.startswith("config.") else c)
     return df
+
+
+def flag_unsteady(
+    df: pd.DataFrame,
+    drift_pct: float = 5.0,
+    slow_pct: float = 10.0,
+    spread_pct: float = 10.0,
+) -> pd.DataFrame:
+    """Mark the points that were measured while the machine's speed was not steady.
+
+    Returns a copy of ``df`` with two columns added: ``unsteady`` (bool) and
+    ``unsteady_reason`` (the reasons, ``"; "``-joined, or ``""``). A point is
+    flagged when any of these holds, using the ``environment`` block that every
+    record carries:
+
+    * the clock probe moved **during** the point: ``|environment.clock_probe_drift_pct|``
+      above ``drift_pct``;
+    * the clock probe read **slower than the best seen** on the same machine in this
+      file: ``environment.clock_probe_after`` more than ``slow_pct`` percent below the
+      fastest probe reading of that machine (a machine held down for a whole sweep
+      shows no drift inside any point, but it does show here against the points that
+      ran before it was);
+    * something the OS reports **changed** during the point (a ``"->"`` in
+      ``environment.power_source``, ``low_power_mode``, ``cpu_governor`` or
+      ``cpu_speed_limit``);
+    * the point's time **spread across rounds** is above ``spread_pct`` percent
+      (the ``time_spread_pct`` column that ``collapse_rounds`` adds, if present).
+
+    It marks, it does not drop: whether a flagged point is still usable is the
+    caller's call. Files without an ``environment`` block (written before it
+    existed) are returned with nothing flagged.
+    """
+    out = df.copy()
+    reasons = pd.Series([[] for _ in range(len(out))], index=out.index, dtype=object)
+
+    def add(mask: pd.Series, text: str) -> None:
+        for i in out.index[mask.fillna(False).to_numpy(dtype=bool)]:
+            reasons.at[i] = reasons.at[i] + [text]
+
+    drift = "environment.clock_probe_drift_pct"
+    if drift in out.columns:
+        d = pd.to_numeric(out[drift], errors="coerce")
+        add(d.abs() > drift_pct, f"clock moved during the point (|drift| > {drift_pct:g}%)")
+
+    after = "environment.clock_probe_after"
+    if after in out.columns:
+        a = pd.to_numeric(out[after], errors="coerce")
+        keys = [k for k in _MACHINE_KEYS if k in out.columns]
+        best = a.groupby([out[k] for k in keys]).transform("max") if keys else a.max()
+        add(a < best * (1.0 - slow_pct / 100.0),
+            f"clock probe more than {slow_pct:g}% below the best seen on this machine")
+
+    for col in ("power_source", "low_power_mode", "cpu_governor", "cpu_speed_limit"):
+        name = f"environment.{col}"
+        if name in out.columns:
+            add(out[name].astype(str).str.contains("->", regex=False),
+                f"{col} changed during the point")
+
+    if "time_spread_pct" in out.columns:
+        add(pd.to_numeric(out["time_spread_pct"], errors="coerce") > spread_pct,
+            f"time spread across rounds above {spread_pct:g}%")
+
+    out["unsteady_reason"] = reasons.map("; ".join)
+    out["unsteady"] = out["unsteady_reason"] != ""
+    return out
+
+
+# What identifies the machine a record was measured on.
+_MACHINE_KEYS = ["provenance.cpu_model", "provenance.exec_space", "provenance.concurrency"]
 
 
 def speedup(

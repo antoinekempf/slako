@@ -17,7 +17,8 @@ compatible bumps its schema, not just the release number.
   cpufreq governor and macOS thermal speed limit sit beside it as context.
   `slako_engine run` warns before a sweep if the OS reports a power-saving
   state, and after it if the probe rates spread more than 10%; `slako_engine
-  env` prints the current state.
+  env` prints the current state. `slako.aggregate.flag_unsteady` marks, in
+  Python, the points measured on a machine that was not steady, with a reason.
 - `arith` axis: `fp32` next to `fp64`. The matrix is still read or generated in
   fp64 and converted when the operator is built; `x` is drawn in fp64 and
   converted so an fp32 point and the fp64 reference see the same vector. fp32

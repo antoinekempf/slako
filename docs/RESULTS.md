@@ -112,6 +112,16 @@ machine that reports a power-saving state is worth fixing before a sweep rather
 than diagnosing after. The probe also measures the core clock, not memory
 bandwidth: a bandwidth-bound kernel can be slowed by something it does not see.
 
+In Python, `slako.aggregate.flag_unsteady(df)` marks the points measured on a machine
+that was not steady, with a reason: the probe drifted during the point
+(`drift_pct`, default 5), it read slower than the best seen on the same machine in
+the file (`slow_pct`, default 10: this is what catches a core held down for a whole
+sweep, which shows no drift inside any point), something the OS reports changed
+during the point (a `->` in the fields above), or the point's time spread across
+rounds is large (`spread_pct`, default 10, from `collapse_rounds`). It adds
+`unsteady` and `unsteady_reason` and drops nothing: what to do with a flagged
+point is yours to decide.
+
 `slako_engine run` says so on stderr at both ends of a sweep: before, if the OS
 reports a power-saving state, `powersave` governor or speed limit; after, if the
 probe rates read over the sweep spread too far (the slowest more than 10% below
@@ -190,7 +200,8 @@ To compare machines or builds, concatenate their files and group by
    And the clock held: `environment.clock_probe_drift_pct` is near 0, and the
    probe rates are close to each other across the points you compare. A CPU whose
    clock moves between points makes their timings incomparable, whatever the
-   cause. On Linux, a `performance` governor keeps it fixed.
+   cause. `flag_unsteady` does this check for you. On Linux, a `performance`
+   governor keeps it fixed.
 3. `working_set_bytes` is well above `llc_bytes`, if you mean to say something
    about memory bandwidth.
 4. For `spmv_simd`, `simd_width` is greater than 1.

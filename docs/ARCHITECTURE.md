@@ -76,6 +76,16 @@ padded BSR block is. The row permutation is counted only when `sigma` > 1.
 `spmv_sell` takes one vector and `block_size` 1, and composes with the
 symmetric `reorder` axis (SELL is built from the reordered matrix).
 
+`spmv_sell_simd` is the same loop with explicit `Kokkos::simd`: a slice is
+`C / width` SIMD accumulators; per column of the slice each group is one load of
+contiguous values and one gather of `x`, as in `spmv_simd`, and the row sums are
+placed through the permutation (with `sigma` > 1) at the end. It needs `C` to be a
+multiple of the SIMD width and takes one vector. It shares the SIMD helpers
+(`kernels/SimdUtil.hpp`) with `spmv_simd`, including the emulated gather for fp32.
+Its `simd_width` record says what the build actually gave: **1 on a Kokkos built
+without an architecture flag**, which is what the default installs here are, and
+then it is a scalar loop under another name.
+
 `C` is limited to 64 (a fixed array of partial sums per slice). Only host
 execution spaces have been run, though the kernel uses plain Kokkos.
 

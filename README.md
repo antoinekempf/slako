@@ -28,7 +28,7 @@ Kernels registered today: `spmv` (KokkosKernels, CSR, BSR and ELLPACK),
 `spmv_simd` (a hand-rolled `Kokkos::simd` CSR SpMV, to compare against it) and
 `spmv_sell` (a hand-rolled SELL-C-sigma SpMV: KokkosKernels 5.2.2 only has a
 single-slice ELLPACK, which is the `ell` format and the one-slice limit of
-`sell`).
+`sell`) and `spmv_sell_simd` (the same SELL loop with explicit `Kokkos::simd`).
 
 **Platforms.** Linux is the target (x86_64 and aarch64, workstation or
 cluster). Validated execution spaces: Serial and OpenMP. GPU backends (CUDA,

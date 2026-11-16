@@ -31,14 +31,22 @@ namespace slako {
 // device execution spaces alike (plain Kokkos, no SIMD types), but only the host
 // ones have been run.
 // Templated on Scalar and Index like SpmvKernel; see TypeDispatch.hpp.
-template <class Scalar, class Index>
-class SellSpmvKernel final : public Kernel {
+//
+// With `Simd` this is `spmv_sell_simd`: the same format and the same loop shape, but
+// each column of a slice is walked with explicit Kokkos::Experimental::simd instead
+// of a scalar loop left to the compiler. The C values of a column are contiguous, so
+// they are plain SIMD loads (C / lanes of them), and the matching x entries are
+// gathers, exactly as in spmv_simd. It needs sell_c to be a multiple of the SIMD
+// width (see `simd_width` in the record: 1 means a build without a Kokkos
+// architecture flag, and then it is a scalar loop in disguise) and takes one vector.
+template <class Scalar, class Index, bool Simd = false>
+class SellSpmvKernelT final : public Kernel {
  public:
   using exec_space = Kokkos::DefaultExecutionSpace;
   using op_t = OperatorT<Scalar, Index>;
   using vec_t = typename op_t::vec_t;
 
-  std::string name() const override { return "spmv_sell"; }
+  std::string name() const override { return Simd ? "spmv_sell_simd" : "spmv_sell"; }
 
   void setup(const RunContext&) override;
   void run() override;
@@ -53,5 +61,11 @@ class SellSpmvKernel final : public Kernel {
   std::unique_ptr<MultiVectorPath> mv_;  // set iff num_vectors > 1
   Cost cost_;
 };
+
+// The two kernels as two-parameter templates, which is what TypeDispatch wants.
+template <class Scalar, class Index>
+using SellSpmvKernel = SellSpmvKernelT<Scalar, Index, false>;
+template <class Scalar, class Index>
+using SellSimdSpmvKernel = SellSpmvKernelT<Scalar, Index, true>;
 
 }  // namespace slako

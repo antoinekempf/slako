@@ -34,6 +34,11 @@ compatible bumps its schema, not just the release number.
   platform, a baseline for `rcm`) and `degree` (block rows by increasing
   degree, stable). Both work on the graph of blocks like `rcm`, for CSR and BSR;
   `random` reports its seed as `reorder_seed`.
+- `spmv_sell_simd`: SELL-C-sigma walked with explicit `Kokkos::simd` (one SIMD
+  accumulator per group of `width` rows of a slice; contiguous value loads and
+  `x` gathers), to set against `spmv_sell`'s scalar loop. Needs `sell_c` to be a
+  multiple of the SIMD width; one vector. Reports `simd_width` and `simd_gather`.
+  The SIMD helpers are now shared with `spmv_simd`.
 - `format: ell`, plain ELLPACK through KokkosKernels' own single-slice
   `SellMatrix`, run by `spmv`. Its SpMV is rank-1 only and has no algorithm
   choice, so `num_vectors` > 1 and any `spmv_algorithm` but `default` are

@@ -12,7 +12,11 @@
 # (about 16 neighbours per node, 5 to 60 in practice) and not a DG one, whose
 # rows are all alike and pad to almost nothing. KokkosKernels 5.2.2 has no
 # multi-slice SELL SpMV (its SellMatrix is a single-slice ELLPACK), so the
-# format runs on SLAKO's own `spmv_sell` kernel. `spmv` runs CSR as the baseline
+# format runs on SLAKO's own kernels: `spmv_sell` (a scalar loop the compiler is left
+# to vectorize) and `spmv_sell_simd` (the same loop with explicit Kokkos::simd; it
+# needs `sell_c` to be a multiple of the SIMD width, hence 8, 16 and 32, which suit
+# every width up to AVX-512, and its `simd_width` record says whether the build had
+# any SIMD at all). `spmv` runs CSR as the baseline
 # and, through that same single-slice SellMatrix, plain ELLPACK: SELL with one
 # slice and no sorting, padded to the longest row of the whole matrix.
 #
@@ -32,11 +36,11 @@ matrices:
     source: fem_unstructured
     params: {n: 300000, seed: 1, numbering: lexicographic}
 
-kernels: [spmv, spmv_sell]
+kernels: [spmv, spmv_sell, spmv_sell_simd]
 
 axes:
   format: [csr, ell, sell]
-  sell_c: [4, 8, 16, 32]
+  sell_c: [8, 16, 32]
   # 1 = rows stay in matrix order; larger windows sort more rows by length.
   sell_sigma: [1, 64, 1024, 300000]
   spmv_algorithm: [default]
@@ -44,20 +48,18 @@ axes:
   reorder: [natural]
 
 constraints:
-  # What only one kernel can run is pruned for the others, by naming the kernel.
-  - when:    {kernel: spmv_sell}
+  # What only some kernels can run is pruned for the others, by naming the kernel.
+  - when:    {kernel: [spmv_sell, spmv_sell_simd]}
     require: {format: sell}
   - when:    {format: sell}
-    require: {kernel: spmv_sell}
+    require: {kernel: [spmv_sell, spmv_sell_simd]}
   # ELLPACK is one slice of the whole matrix and runs on `spmv` (KokkosKernels'
   # SellMatrix); it has no algorithm choice, so only the default one.
   - when:    {format: ell}
     require: {kernel: spmv}
   # CSR and ELLPACK have no C or sigma: keep a single copy, at the first value of each.
-  - when:    {format: csr}
-    require: {sell_c: 4, sell_sigma: 1}
-  - when:    {format: ell}
-    require: {sell_c: 4, sell_sigma: 1}
+  - when:    {format: [csr, ell]}
+    require: {sell_c: 8, sell_sigma: 1}
 
 measure:
   warmup: 20
@@ -69,7 +71,7 @@ measure:
 
 verify:
   enabled: true
-  reference: {format: csr, sell_c: 4, sell_sigma: 1, spmv_algorithm: default,
+  reference: {format: csr, sell_c: 8, sell_sigma: 1, spmv_algorithm: default,
               arith: fp64, reorder: natural}
   rel_2norm_tol: 1.0e-12
 

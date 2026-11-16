@@ -104,9 +104,10 @@ Every axis value is read as a string; `block_size: [4]` and `["4"]` are the same
 An axis you leave out takes its first/default value (`csr`, 1, `default`,
 `fp64`, `int32`, 1, `left`, `natural`; `sell_c` 8, `sell_sigma` 1).
 
-`arith` and `index_type` apply to `spmv`, `spmv_simd` and `spmv_sell`;
-`num_vectors` and `vector_layout` to all three; `sell_c` and `sell_sigma` to
-`spmv_sell`. The cost model (`bytes_min`,
+`arith` and `index_type` apply to every kernel; `num_vectors` and
+`vector_layout` to `spmv`, `spmv_simd` and `spmv_sell` (not `spmv_sell_simd`);
+`sell_c` and `sell_sigma` to the two SELL kernels. `spmv_sell_simd` also needs
+`sell_c` to be a multiple of the SIMD width. The cost model (`bytes_min`,
 `bytes_max`) follows the widths of the operator that ran. A kernel you write
 must honour `arith`, `index_type` and `num_vectors` and report them in `metadata()`, or refuse
 them in `setup()`: asking for a value other than the default from a kernel that

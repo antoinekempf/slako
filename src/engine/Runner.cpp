@@ -3,7 +3,9 @@
 
 #include <unistd.h>
 #include <algorithm>
+#include <ctime>
 #include <iostream>
+#include <map>
 #include <stdexcept>
 
 #include <Kokkos_Core.hpp>
@@ -55,6 +57,7 @@ void flush_cache() {
   Kokkos::fence();
   static volatile double keep;
   keep = sink;
+  (void)keep;
 }
 
 // A record carries the axis values it was asked for, so a kernel that ignored
@@ -79,6 +82,14 @@ void check_widths_reported(const std::string& kernel, const RunSpec& rs,
                                " (it must honour the axis and say so in metadata(), "
                                "or refuse it in setup())");
   }
+}
+
+// UTC wall clock, to the second.
+std::string utc_now_iso() {
+  const std::time_t t = std::time(nullptr);
+  char buf[32];
+  std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", std::gmtime(&t));
+  return buf;
 }
 
 template <class E>
@@ -228,33 +239,64 @@ RunRecord Runner::execute_one(const RunSpec& rs, const result_view_t& reference)
 void Runner::run(const std::vector<RunSpec>& sweep) {
   const auto refs = reference_indices(spec_, sweep);
 
-  std::string current_matrix;
-  result_view_t reference;
-
+  // The points of each matrix, by index, and the matrices in order of first
+  // appearance. Matrices stay grouped whatever the order inside them.
+  std::vector<std::string> matrices;
+  std::map<std::string, std::vector<std::size_t>> by_matrix;
   for (std::size_t i = 0; i < sweep.size(); ++i) {
-    // Matrix-major ordering means the reference is built once per matrix.
-    if (sweep[i].matrix_id != current_matrix) {
-      current_matrix = sweep[i].matrix_id;
-      reference = result_view_t();
-      auto it = refs.find(current_matrix);
-      if (spec_.verify.enabled && it != refs.end() && it->second >= 0) {
-        const auto ctx = build_context(spec_, sweep[it->second]);
-        auto ref_kernel = KernelRegistry::instance().create(sweep[it->second].kernel);
-        ref_kernel->setup(ctx);
-        ref_kernel->run();
-        Kokkos::fence();
-        // Deep copy: the reference kernel dies at the end of this block and
-        // its view would be released with it.
-        reference =
-            result_view_t(Kokkos::view_alloc("slako::ref", Kokkos::WithoutInitializing),
-                          ref_kernel->result().size());
-        Kokkos::deep_copy(reference, ref_kernel->result());
+    auto& group = by_matrix[sweep[i].matrix_id];
+    if (group.empty()) matrices.push_back(sweep[i].matrix_id);
+    group.push_back(i);
+  }
+
+  // One reference per matrix, computed before anything runs and kept for every
+  // round: it must not depend on the order the points are visited in. Released
+  // when this function returns, before Kokkos is finalized.
+  std::map<std::string, result_view_t> references;
+  for (const auto& m : matrices) {
+    auto it = refs.find(m);
+    if (!(spec_.verify.enabled && it != refs.end() && it->second >= 0)) continue;
+    const auto ctx = build_context(spec_, sweep[it->second]);
+    auto ref_kernel = KernelRegistry::instance().create(sweep[it->second].kernel);
+    ref_kernel->setup(ctx);
+    ref_kernel->run();
+    Kokkos::fence();
+    // Deep copy: the reference kernel dies at the end of this block and its view
+    // would be released with it.
+    result_view_t ref(Kokkos::view_alloc("slako::ref", Kokkos::WithoutInitializing),
+                      ref_kernel->result().size());
+    Kokkos::deep_copy(ref, ref_kernel->result());
+    references[m] = ref;
+  }
+
+  const int rounds = spec_.measure.rounds;
+  const std::size_t total = sweep.size() * static_cast<std::size_t>(rounds);
+  std::size_t done = 0;
+  Kokkos::Timer sweep_clock;
+  for (int round = 0; round < rounds; ++round) {
+    for (std::size_t mi = 0; mi < matrices.size(); ++mi) {
+      const auto& group = by_matrix[matrices[mi]];
+      // A different order in every round and every matrix, from a seed that is
+      // part of the experiment.
+      const bool shuffled = spec_.measure.order == "shuffled";
+      const auto order =
+          shuffled ? shuffled_indices(group.size(), spec_.measure.order_seed +
+                                                        1000003ull * round + 7919ull * mi)
+                   : std::vector<std::size_t>();
+      for (std::size_t k = 0; k < group.size(); ++k) {
+        const std::size_t i = group[shuffled ? order[k] : k];
+        if (on_begin) on_begin(done, total, sweep[i]);
+        ++done;
+        const auto ref = references.find(matrices[mi]);
+        RunRecord rec = execute_one(
+            sweep[i], ref == references.end() ? result_view_t() : ref->second);
+        rec.round = round;
+        rec.sweep_elapsed_s = sweep_clock.seconds();
+        rec.timestamp_utc = utc_now_iso();
+        // Streamed immediately: a job killed mid-sweep keeps every completed point.
+        sink_(rec);
       }
     }
-
-    if (on_begin) on_begin(i, sweep.size(), sweep[i]);
-    // Streamed immediately: a job killed mid-sweep keeps every completed point.
-    sink_(execute_one(sweep[i], reference));
   }
 }
 

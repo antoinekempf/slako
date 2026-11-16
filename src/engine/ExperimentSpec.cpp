@@ -136,16 +136,19 @@ ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
   }
 
   if (const auto m = root["measure"]) {
-    only_keys(
-        m,
-        {"warmup", "repetitions", "min_time_s", "timeout_s", "statistic", "flush_cache"},
-        "measure");
+    only_keys(m,
+              {"warmup", "repetitions", "min_time_s", "timeout_s", "statistic",
+               "flush_cache", "order", "order_seed", "rounds"},
+              "measure");
     if (m["warmup"]) s.measure.warmup = m["warmup"].as<int>();
     if (m["repetitions"]) s.measure.repetitions = m["repetitions"].as<int>();
     if (m["min_time_s"]) s.measure.min_time_s = m["min_time_s"].as<double>();
     if (m["timeout_s"]) s.measure.timeout_s = m["timeout_s"].as<double>();
     if (m["statistic"]) s.measure.statistic = scalar(m["statistic"], "measure.statistic");
     if (m["flush_cache"]) s.measure.flush_cache = m["flush_cache"].as<bool>();
+    if (m["order"]) s.measure.order = scalar(m["order"], "measure.order");
+    if (m["order_seed"]) s.measure.order_seed = m["order_seed"].as<std::uint64_t>();
+    if (m["rounds"]) s.measure.rounds = m["rounds"].as<int>();
   }
 
   if (const auto v = root["verify"]) {
@@ -218,6 +221,9 @@ void ExperimentSpec::validate() const {
 
   if (measure.repetitions <= 0) fail("measure.repetitions must be > 0");
   if (measure.warmup < 0) fail("measure.warmup must be >= 0");
+  if (measure.order != "sequential" && measure.order != "shuffled")
+    fail("measure.order must be 'sequential' or 'shuffled'");
+  if (measure.rounds < 1) fail("measure.rounds must be >= 1");
   if (measure.statistic != "median" && measure.statistic != "min")
     fail("measure.statistic must be 'median' or 'min'");
 

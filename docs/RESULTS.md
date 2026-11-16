@@ -30,6 +30,7 @@ df = df.sort_values("provenance.timestamp_utc").drop_duplicates(
   "run_id": "f699ccae259a2aaa",
   "matrix_id": "gen_q3_16",
   "kernel": "spmv",
+  "round": 0, "timestamp_utc": "2026-11-16T20:39:58Z", "sweep_elapsed_s": 412.7,
   "config": {"format": "csr", "block_size": "1", "reorder": "natural", ...},
   "matrix_stats": {"rows": 262144, "nnz": 111149056, "profile_bandwidth": 16447, ...},
   "notes": {"fill_ratio": "1.000000", "conversion_time_s": "0.45", ...},
@@ -47,6 +48,7 @@ df = df.sort_values("provenance.timestamp_utc").drop_duplicates(
 | field | meaning |
 |---|---|
 | `run_id` | 16 hex digits, FNV-1a of `experiment`, `matrix_id`, `kernel` and the sorted `config`. Deterministic across machines, so two sites can join their files on it. It does **not** cover the matrix parameters or the machine: change a matrix's `params`, give it a new `id`; separate machines by `provenance` |
+| `round`, `timestamp_utc`, `sweep_elapsed_s` | which pass over the sweep the record belongs to (0-based, see `measure.rounds`), when it was written (UTC) and how many seconds into the sweep. A point has one record per round |
 | `config` | the sweep point. Values are strings, as in the YAML |
 | `matrix_stats` | rows, nnz, nnz per row (mean/min/max), `profile_bandwidth` (max `|i-j|` over the nonzeros, **before** any reordering), `working_set_bytes` (bytes touched by one CSR sweep) |
 | `notes` | what the kernel reports about itself: see below |
@@ -137,6 +139,11 @@ Columns are the record's nested keys joined with `.` (`derived.gflops`,
 `provenance.cpu_model`), except `config`, which becomes `cfg.` (`cfg.format`).
 `speedup` matches each row to its baseline by `matrix_id`; pass `by=[...]` to
 hold more axes fixed, or `value_col=` to compare something other than GFLOP/s.
+
+A file from `rounds` > 1 has several records with the same `run_id`, one per round.
+`slako.aggregate.collapse_rounds` reduces them to one row per point (median of the
+timings), and keeps the spread across rounds, which is what tells you whether the
+machine was steady.
 
 To compare machines or builds, concatenate their files and group by
 `provenance.*`; `run_id` is what lines the same point up across them.

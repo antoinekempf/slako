@@ -71,6 +71,9 @@ measure:
   timeout_s: 120                 # per point; the point is recorded as truncated
   statistic: median              # median (default) or min
   flush_cache: false             # software cache flush; see docs/ARCHITECTURE.md first
+  order: shuffled                # shuffled (default) or sequential: see "Order and rounds"
+  order_seed: 20260825           # seed of the shuffle
+  rounds: 1                      # run the whole sweep this many times, each in its own order
 
 verify:
   enabled: true
@@ -182,6 +185,28 @@ to optimal. Use `fem_unstructured` for that.
   cache.** `rcm_reordering.yaml` is sized for a laptop; see its header.
 - `repetitions` is a minimum and `min_time_s` another: both must be satisfied,
   so a very fast kernel still gets enough time and a slow one enough samples.
+
+### Order and rounds
+
+Run in the order of the axes, the points of a sweep line anything that drifts
+with time up with the last axis: a CPU that warms up over the sweep, a battery
+that drains, a neighbour that starts a job. The last axis then *looks* like it
+has an effect, and no per-point check can tell, because each point was fine when
+it ran. So by default (`order: shuffled`) the points of each matrix run in a
+seeded random order (`order_seed`; the same order on every platform). The
+matrices stay grouped, since their data is loaded once. `order: sequential` gives
+the order of the axes back.
+
+`rounds: N` runs the whole sweep N times, each time in its own shuffled order. A
+point then has N records, told apart by their `round`, and what a single run
+cannot show becomes visible: a point whose records differ by much across rounds
+was measured on a machine that was not steady, and the median across rounds is a
+figure that does not depend on *when* the point ran. Records carry
+`timestamp_utc` and `sweep_elapsed_s`, so a drift in the `environment` block can
+be laid against the timeline. `slako.aggregate.collapse_rounds` does the median in
+Python. Three rounds of a sweep that is cheap enough is a better use of the same
+time than one round with more repetitions: repetitions inside a point share one
+moment of the machine's life, rounds do not.
 
 ### Threads and placement
 

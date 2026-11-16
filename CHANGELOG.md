@@ -7,7 +7,18 @@ compatible bumps its schema, not just the release number.
 
 ## Unreleased
 
+**Changed**
+- Points now run in a seeded random order by default (`measure.order: shuffled`,
+  `measure.order_seed`), matrices staying grouped; `order: sequential` gives the
+  order of the axes back. Run in axis order, a drift of the machine over time is
+  indistinguishable from an effect of the last axis. The records are the same,
+  only their order in the file differs. The shuffle uses only the raw output of
+  `std::mt19937_64`, so it is the same order on every platform.
+
 **Added**
+- `measure.rounds`: run the whole sweep N times, each in its own order. Every
+  record carries its `round`, and every record its `timestamp_utc` and
+  `sweep_elapsed_s`, to put it on the timeline of the run.
 - `arith` axis: `fp32` next to `fp64`. The matrix is still read or generated in
   fp64 and converted when the operator is built; `x` is drawn in fp64 and
   converted so an fp32 point and the fp64 reference see the same vector. fp32

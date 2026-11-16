@@ -4,6 +4,7 @@
 
 #include <slako/format/Operator.hpp>
 #include <slako/kernels/Kernel.hpp>
+#include <slako/kernels/MultiVector.hpp>
 
 namespace slako {
 
@@ -26,6 +27,11 @@ namespace slako {
 // a correct but non-vectorized scalar loop, which makes any comparison against
 // `spmv` meaningless unless the reader knows. Check `simd_width` before
 // quoting a number.
+//
+// With num_vectors > 1 this is SpMM, in one pass over the matrix: a row's
+// nonzeros are walked once and each SIMD block of them updates one accumulator
+// per vector (at most kSimdMaxVectors of them), the gather for vector q reading
+// x(col, q) from X laid out as `vector_layout` says.
 //
 // CSR, block_size=1 only. A block-SIMD (BSR) variant is a separate,
 // larger exercise (SIMD across dense b×b blocks rather than across ragged
@@ -62,7 +68,8 @@ class SimdSpmvKernel final : public Kernel {
   // the operator is reordered.
   vec_t x_, y_;
   vec_t xp_, yp_;
-  mutable result_view_t y64_;  // fp64 copy of y_, only used when Scalar != fp64
+  mutable result_view_t y64_;            // fp64 copy of y_, only used when Scalar != fp64
+  std::unique_ptr<MultiVectorPath> mv_;  // set iff num_vectors > 1
   Cost cost_;
 };
 

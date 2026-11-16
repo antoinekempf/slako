@@ -6,22 +6,9 @@
 
 #include <slako/format/Operator.hpp>
 #include <slako/kernels/Kernel.hpp>
+#include <slako/kernels/MultiVector.hpp>
 
 namespace slako {
-
-// The multi-vector (SpMM) side of SpmvKernel, for one view layout. Created in
-// setup() when num_vectors > 1.
-class SpmvMultiVector {
- public:
-  virtual ~SpmvMultiVector() = default;
-  virtual void run() = 0;
-  // Column 0 of Y, in the matrix's natural numbering and in fp64: the vector the
-  // sweep's single-vector reference is compared with. Before returning it,
-  // checks every other column against a single-vector SpMV of the same operator
-  // and throws if one differs: the columns of X are independent, so an error
-  // that only touches some of them would otherwise go unseen.
-  virtual result_view_t result() = 0;
-};
 
 // y <- A*x, the reference implementation of the Kernel contract, for values of
 // type Scalar and indices of type Index (the `arith` and `index_type` axes).
@@ -31,7 +18,7 @@ class SpmvMultiVector {
 // With ctx.num_vectors > 1 this is SpMM: Y = A*X, X and Y being matrices of
 // num_vectors columns, handed to KokkosSparse::spmv as rank-2 views. A single
 // vector keeps the rank-1 path it always had, so earlier results stay
-// comparable. The multi-vector path lives behind SpmvMultiVector (below),
+// comparable. The multi-vector path lives behind MultiVectorPath (below),
 // since its layout is a runtime choice (`vector_layout`) over a compile-time
 // view type.
 //
@@ -62,7 +49,7 @@ class SpmvKernel final : public Kernel {
   vec_t x_, y_;
   vec_t xp_, yp_;
   mutable result_view_t y64_;            // fp64 copy of y_, only used when Scalar != fp64
-  std::unique_ptr<SpmvMultiVector> mv_;  // set iff num_vectors > 1
+  std::unique_ptr<MultiVectorPath> mv_;  // set iff num_vectors > 1
   Cost cost_;
 
   // Handles cache the TPL setup and carry the algorithm choice. They are built

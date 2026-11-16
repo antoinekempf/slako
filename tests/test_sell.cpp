@@ -175,7 +175,8 @@ int main(int argc, char** argv) {
       sell.format = Format::Sell;
       // KokkosKernels' spmv cannot run SELL: say so rather than treat it as BSR.
       assert(throws("spmv", sell));
-      // spmv_sell runs nothing but SELL, one vector, block size 1.
+      // spmv_sell runs nothing but SELL with block size 1 (several vectors are fine:
+      // see test_spmm).
       slako::RunContext csr = sell;
       csr.format = Format::Csr;
       assert(throws("spmv_sell", csr));
@@ -183,9 +184,6 @@ int main(int argc, char** argv) {
       bsr.format = Format::Bsr;
       bsr.block_size = 2;
       assert(throws("spmv_sell", bsr));
-      slako::RunContext many = sell;
-      many.num_vectors = 2;
-      assert(throws("spmv_sell", many));
       slako::RunContext blocked = sell;
       blocked.block_size = 2;
       assert(throws("spmv_sell", blocked));

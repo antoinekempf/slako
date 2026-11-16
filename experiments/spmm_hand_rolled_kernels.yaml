@@ -1,0 +1,77 @@
+# SpMM on SLAKO's own kernels, against KokkosKernels.
+#
+# `spmv_simd` (a CSR kernel with explicit Kokkos::simd) and `spmv_sell`
+# (SELL-C-sigma) both do several right-hand sides in ONE pass over the matrix, as
+# KokkosKernels' `spmv` does for CSR: each value is read once and used
+# `num_vectors` times. This experiment moves the vector count and the layout of X
+# and Y across the three, on the unstructured FEM operator (uneven rows, which is
+# where SELL's padding and sorting matter).
+#
+# `vector_layout: right` (row-major) keeps the vectors of one row together, the
+# natural fit for a column-by-column slice; `left` (column-major) is KokkosKernels'
+# native layout. At one vector they are the same, so the constraint below drops
+# the duplicates. `spmv_simd` handles up to 16 vectors and `spmv_sell` as many as
+# fit `sell_c * num_vectors <= 1024`.
+#
+# Sized for a laptop: 300 000 nodes is about 5M nonzeros; raise `n` to leave the
+# last-level cache (compare `working_set_bytes` with `llc_bytes`). Run it on mains
+# power and watch the `environment` block of the records for a clock that moved.
+schema: slako/experiment/v1
+name: spmm_hand_rolled_kernels
+
+description: >
+  SpMM throughput of spmv, spmv_simd and spmv_sell across the number of
+  right-hand sides and the layout of the multi-vectors, on an unstructured FEM
+  operator.
+
+matrices:
+  - id: fem_300k
+    source: fem_unstructured
+    params: {n: 300000, seed: 1, numbering: lexicographic}
+
+kernels: [spmv, spmv_simd, spmv_sell]
+
+axes:
+  format: [csr, sell]
+  sell_c: [8]
+  sell_sigma: [1, 1024]
+  num_vectors: [1, 2, 4, 8]
+  vector_layout: [left, right]
+  spmv_algorithm: [default]
+  arith: [fp64]
+  reorder: [natural]
+
+constraints:
+  # SELL only runs on spmv_sell; CSR on the other two.
+  - when:    {kernel: spmv_sell}
+    require: {format: sell}
+  - when:    {format: sell}
+    require: {kernel: spmv_sell}
+  # CSR has no sigma: keep a single copy of it.
+  - when:    {format: csr}
+    require: {sell_sigma: 1}
+  - when:    {num_vectors: 1}
+    require: {vector_layout: left}
+
+measure:
+  warmup: 20
+  repetitions: 100
+  min_time_s: 0.5
+  timeout_s: 120
+  statistic: median
+  flush_cache: false
+
+# The reference is the first point matching the CSR single-vector configuration
+# below, which is `spmv`'s (the first kernel listed): KokkosKernels' single-vector
+# SpMV. Every point returns column
+# 0 of Y for it; the other columns are checked inside each kernel against its own
+# single-vector path, and a wrong column fails the point.
+verify:
+  enabled: true
+  reference: {format: csr, sell_c: 8, sell_sigma: 1, num_vectors: 1,
+              vector_layout: left, spmv_algorithm: default, arith: fp64,
+              reorder: natural}
+  rel_2norm_tol: 1.0e-12
+
+output:
+  dir: results

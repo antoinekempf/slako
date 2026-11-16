@@ -22,12 +22,14 @@ compatible bumps its schema, not just the release number.
 - A kernel asked for a non-default `arith`, `index_type` or `num_vectors` that
   does not report it fails the point instead of mislabelling its numbers.
 - `num_vectors` axis (SpMM, `Y = A X` with that many columns) and
-  `vector_layout` (`left` column-major, `right` row-major) for `spmv`. One
-  vector keeps the previous rank-1 path. Column 0 is compared with the
-  single-vector reference; the other columns are checked against a
-  single-vector SpMV of the same operator, and a wrong column fails the point.
-  The cost model counts the matrix once and x and y per vector. `spmv_simd`
-  refuses `num_vectors` > 1.
+  `vector_layout` (`left` column-major, `right` row-major) for `spmv`,
+  `spmv_simd` and `spmv_sell`, the last two in one pass over the matrix like
+  KokkosKernels' CSR SpMM (`sell_c * num_vectors` at most 1024 for SELL, at most
+  16 vectors for `spmv_simd`). One vector keeps the previous rank-1 path. Column 0
+  is compared with the single-vector reference; the other columns are checked
+  against the kernel's own single-vector path on the same operator, and a wrong
+  column fails the point. The cost model counts the matrix once and x and y per
+  vector.
 - `reorder` values `random` (a seeded random permutation, the same on every
   platform, a baseline for `rcm`) and `degree` (block rows by increasing
   degree, stable). Both work on the graph of blocks like `rcm`, for CSR and BSR;
@@ -41,7 +43,8 @@ compatible bumps its schema, not just the release number.
   only one kernel can run is pruned for the others instead of failing at run
   time.
 - `experiments/sell_c_sigma.yaml`, `experiments/precision_and_index_width.yaml` and
-  `experiments/spmm_num_vectors.yaml`.
+  `experiments/spmm_num_vectors.yaml` and
+  `experiments/spmm_hand_rolled_kernels.yaml`.
 - The console table has `arith`, `index`, `nv`, `layout` and `sell` (C/sigma)
   columns.
 

@@ -8,6 +8,16 @@ compatible bumps its schema, not just the release number.
 ## Unreleased
 
 **Added**
+- Every record carries an `environment` block describing the CPU's actual speed
+  over the point's measurement. A **measured** clock probe (a fixed, dependent,
+  single-threaded piece of work, timed before the warmup and after the last
+  repetition) gives `clock_probe_before`, `clock_probe_after` and
+  `clock_probe_drift_pct`: it follows the effective clock whatever slowed it,
+  on every platform. The OS-reported power source, low-power mode, Linux
+  cpufreq governor and macOS thermal speed limit sit beside it as context.
+  `slako_engine run` warns before a sweep if the OS reports a power-saving
+  state, and after it if the probe rates spread more than 10%; `slako_engine
+  env` prints the current state.
 - `arith` axis: `fp32` next to `fp64`. The matrix is still read or generated in
   fp64 and converted when the operator is built; `x` is drawn in fp64 and
   converted so an fp32 point and the fp64 reference see the same vector. fp32

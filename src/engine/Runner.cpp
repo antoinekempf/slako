@@ -8,6 +8,8 @@
 
 #include <Kokkos_Core.hpp>
 
+#include <slako/core/Environment.hpp>
+
 namespace slako {
 
 // Flush buffer size: 4x the detected LLC. A hard-coded constant would do on
@@ -184,6 +186,11 @@ RunRecord Runner::execute_one(const RunSpec& rs, const result_view_t& reference)
     rec.setup_time_s = timer.seconds();
     check_widths_reported(rs.kernel, rs, kernel->metadata());
 
+    // Power and frequency state, read around the measurement and not at the
+    // start of the process: a laptop can be unplugged halfway through a sweep.
+    // Both reads are outside the timed region.
+    const Environment env_before = sample_environment();
+
     for (int i = 0; i < spec_.measure.warmup; ++i) kernel->warmup();
     Kokkos::fence();
 
@@ -205,6 +212,8 @@ RunRecord Runner::execute_one(const RunSpec& rs, const result_view_t& reference)
         break;
       }
     }
+
+    rec.environment = environment_during(env_before, sample_environment());
 
     rec.cost = kernel->cost();
     rec.matrix_stats = ctx.matrix->stats_map();

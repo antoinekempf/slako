@@ -33,6 +33,8 @@ df = df.sort_values("provenance.timestamp_utc").drop_duplicates(
   "config": {"format": "csr", "block_size": "1", "reorder": "natural", ...},
   "matrix_stats": {"rows": 262144, "nnz": 111149056, "profile_bandwidth": 16447, ...},
   "notes": {"fill_ratio": "1.000000", "conversion_time_s": "0.45", ...},
+  "environment": {"clock_probe_before": "0.6557", "clock_probe_after": "0.6551",
+                  "clock_probe_drift_pct": "-0.1", "power_source": "ac", ...},
   "ok": true,
   "cost":   {"flops": 2.2e8, "bytes_min": 1.3e9, "bytes_max": 2.2e9},
   "timing": {"statistic": "median", "repetitions": 100, "setup_time_s": 0.9,
@@ -75,6 +77,46 @@ df = df.sort_values("provenance.timestamp_utc").drop_duplicates(
 | `reorder_seed` | when `reorder` is `random` | seed of the random permutation |
 | `profile_bandwidth_reordered` | when `reorder` is not `natural` | profile bandwidth after reordering, to compare with `matrix_stats.profile_bandwidth` |
 | `truncated` | any | the point hit `timeout_s` and has fewer repetitions than requested |
+
+### `environment`
+
+How fast the CPU was actually running **over this point's measurement**. It is
+read before the warmup and again after the last repetition, outside the timed
+region, rather than once per process like `provenance`: the clock can drop
+halfway through a sweep (thermal throttling, a power-saving state, frequency
+scaling, a competing load) and that must show up on the points it affected.
+
+The general detector is a **measured** one, so it does not depend on any
+setting or platform API:
+
+| key | meaning |
+|---|---|
+| `clock_probe_before`, `clock_probe_after` | rate of a fixed, dependent, single-threaded piece of work (about 5 ms, best of five) timed just before the warmup and just after the last repetition, in 1e9 iterations per second. It follows the core's effective clock whatever caused a change. It is a **relative** figure, not a frequency: compare it between points of the same machine, not between machines |
+| `clock_probe_drift_pct` | `after` relative to `before`, in percent. Near 0 when the speed held; a large negative value means the machine slowed down during the point |
+
+Beside it, what the OS reports, as context for diagnosing a drift. A value the
+platform cannot tell is `"unknown"`, one it has no notion of is `"n/a"`, and a
+field that changed between the two reads is `"before->after"`:
+
+| key | values | meaning |
+|---|---|---|
+| `power_source` | `ac`, `battery`, `ups`, `unknown` | where the machine draws power from |
+| `low_power_mode` | `on`, `off`, `unknown` | the OS power-saver mode: Low Power Mode on macOS, the ACPI platform profile on Linux |
+| `cpu_governor` | e.g. `performance`, `powersave`, `n/a` | Linux cpufreq governor of CPU 0; `n/a` on macOS |
+| `cpu_speed_limit` | percent, `unknown`, `n/a` | macOS thermal CPU speed limit when the OS reports one (100 is unthrottled); `n/a` on Linux |
+
+What the probe cannot see: a core held at a reduced clock for the **whole**
+sweep shows no drift inside any point, and a ratio against the rest of the file
+is the only way to notice it. That is what the OS fields are for, and why a
+machine that reports a power-saving state is worth fixing before a sweep rather
+than diagnosing after. The probe also measures the core clock, not memory
+bandwidth: a bandwidth-bound kernel can be slowed by something it does not see.
+
+`slako_engine run` says so on stderr at both ends of a sweep: before, if the OS
+reports a power-saving state, `powersave` governor or speed limit; after, if the
+probe rates read over the sweep spread too far (the slowest more than 10% below
+the fastest). Both are warnings, not refusals. `slako_engine env` prints the
+current state and probe rate.
 
 ### `provenance`
 
@@ -145,6 +187,10 @@ To compare machines or builds, concatenate their files and group by
 
 1. `ok` is true and `verification.passed` is true.
 2. `rel_mad` is small. If not, re-run on a quieter machine, with pinned threads.
+   And the clock held: `environment.clock_probe_drift_pct` is near 0, and the
+   probe rates are close to each other across the points you compare. A CPU whose
+   clock moves between points makes their timings incomparable, whatever the
+   cause. On Linux, a `performance` governor keeps it fixed.
 3. `working_set_bytes` is well above `llc_bytes`, if you mean to say something
    about memory bandwidth.
 4. For `spmv_simd`, `simd_width` is greater than 1.

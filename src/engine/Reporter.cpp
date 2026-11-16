@@ -93,6 +93,7 @@ nlohmann::json to_json(const RunRecord& r, const std::string& statistic) {
   j["config"] = r.config;
   j["matrix_stats"] = r.matrix_stats;
   j["notes"] = r.notes;
+  j["environment"] = r.environment;
   j["ok"] = r.ok;
   if (!r.ok) j["error"] = r.error;
 

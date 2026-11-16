@@ -233,6 +233,9 @@ measure: {warmup: 0, repetitions: 1}
       const auto ok =
           run_ignoring("{arith: [fp64], index_type: [int32], num_vectors: [1]}");
       assert(ok.size() == 1 && ok[0].ok);
+      // Every record carries the power and frequency state it was measured in.
+      assert(ok[0].environment.size() == 7);
+      for (const auto& kv : ok[0].environment) assert(!kv.second.empty());
     }
 
     // A value outside the axis is a typo, rejected before anything runs.

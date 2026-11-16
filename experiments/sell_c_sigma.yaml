@@ -1,4 +1,5 @@
-# SELL-C-sigma against CSR: what the padding costs and what sorting buys back.
+# SELL-C-sigma against CSR and plain ELLPACK: what the padding costs and what
+# sorting buys back.
 #
 # SELL-C-sigma stores slices of C rows column by column, each padded to its
 # longest row, so a SIMD unit (or a warp) walks C rows in lockstep. Padding is
@@ -11,7 +12,9 @@
 # (about 16 neighbours per node, 5 to 60 in practice) and not a DG one, whose
 # rows are all alike and pad to almost nothing. KokkosKernels 5.2.2 has no
 # multi-slice SELL SpMV (its SellMatrix is a single-slice ELLPACK), so the
-# format runs on SLAKO's own `spmv_sell` kernel; `spmv` runs CSR as the baseline.
+# format runs on SLAKO's own `spmv_sell` kernel. `spmv` runs CSR as the baseline
+# and, through that same single-slice SellMatrix, plain ELLPACK: SELL with one
+# slice and no sorting, padded to the longest row of the whole matrix.
 #
 # Sized for a laptop: 2 million nodes is too big for a quick run; 300 000 is
 # about 5M nonzeros. Raise `n` to leave the last-level cache (compare
@@ -32,7 +35,7 @@ matrices:
 kernels: [spmv, spmv_sell]
 
 axes:
-  format: [csr, sell]
+  format: [csr, ell, sell]
   sell_c: [4, 8, 16, 32]
   # 1 = rows stay in matrix order; larger windows sort more rows by length.
   sell_sigma: [1, 64, 1024, 300000]
@@ -46,8 +49,14 @@ constraints:
     require: {format: sell}
   - when:    {format: sell}
     require: {kernel: spmv_sell}
-  # CSR has no C or sigma: keep a single copy of it, at the first value of each.
+  # ELLPACK is one slice of the whole matrix and runs on `spmv` (KokkosKernels'
+  # SellMatrix); it has no algorithm choice, so only the default one.
+  - when:    {format: ell}
+    require: {kernel: spmv}
+  # CSR and ELLPACK have no C or sigma: keep a single copy, at the first value of each.
   - when:    {format: csr}
+    require: {sell_c: 4, sell_sigma: 1}
+  - when:    {format: ell}
     require: {sell_c: 4, sell_sigma: 1}
 
 measure:

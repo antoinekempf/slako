@@ -110,6 +110,16 @@ void SpmvKernel<S, I>::setup(const RunContext& ctx) {
         "slako: KokkosKernels' SpMV has no multi-slice SELL (its SellMatrix is a "
         "single-slice ELLPACK); use the spmv_sell kernel for format=sell");
   if (ctx.num_vectors < 1) throw std::runtime_error("slako: num_vectors must be >= 1");
+  if (ctx.format == Format::Ell) {
+    if (ctx.num_vectors != 1)
+      throw std::runtime_error(
+          "slako: KokkosKernels' SellMatrix SpMV is rank-1 only: format=ell needs "
+          "num_vectors=1");
+    if (ctx.algo != SpmvAlgo::Default)
+      throw std::runtime_error(
+          "slako: KokkosKernels' SellMatrix SpMV has no algorithm choice: format=ell "
+          "needs spmv_algorithm=default");
+  }
   op_ = op_t::build(*ctx.matrix, ctx.format, ctx.block_size, ctx.reorder, ctx.seed);
 
   // SpMM: the multi-vector path owns its own X and Y, handles and checks. A
@@ -134,8 +144,9 @@ void SpmvKernel<S, I>::setup(const RunContext& ctx) {
   const auto algo = to_kk_algo(ctx.algo);
   if (ctx.format == Format::Csr)
     h_csr_ = std::make_unique<csr_handle_t>(algo);
-  else
+  else if (ctx.format == Format::Bsr)
     h_bsr_ = std::make_unique<bsr_handle_t>(algo);
+  // Ell: no handle, see the class comment.
 
   cost_ = op_.spmv_cost(*ctx.matrix);
   Kokkos::fence();
@@ -153,8 +164,11 @@ void SpmvKernel<S, I>::run() {
   // KokkosSparse_spmv.hpp): .get() on the unique_ptr, no dereference.
   if (ctx_.format == Format::Csr)
     KokkosSparse::spmv(h_csr_.get(), "N", S{1}, op_.csr(), buf_.x(), S{0}, buf_.y());
-  else
+  else if (ctx_.format == Format::Bsr)
     KokkosSparse::spmv(h_bsr_.get(), "N", S{1}, op_.bsr(), buf_.x(), S{0}, buf_.y());
+  else
+    KokkosSparse::Experimental::spmv(exec_space(), "N", S{1}, op_.ell(), buf_.x(), S{0},
+                                     buf_.y());
 }
 
 template <class S, class I>
@@ -174,6 +188,7 @@ std::map<std::string, std::string> SpmvKernel<S, I>::metadata() const {
       {"fill_ratio", std::to_string(op_.fill_ratio())},
       {"stored_values", std::to_string(op_.stored_values())},
       {"seed", std::to_string(ctx_.seed)}};
+  if (ctx_.format == Format::Ell) m["ell_width"] = std::to_string(op_.ell_width());
   for (const auto& kv : op_.reorder_metadata()) m.insert(kv);
   return m;
 }

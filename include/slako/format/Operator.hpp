@@ -6,6 +6,7 @@
 
 #include <KokkosSparse_BsrMatrix.hpp>
 #include <KokkosSparse_CrsMatrix.hpp>
+#include <KokkosSparse_SellMatrix.hpp>
 #include <Kokkos_Core.hpp>
 
 #include <slako/core/Result.hpp>
@@ -47,6 +48,12 @@ class OperatorT {
   // later version touches one line of the project.
   using bsr_t =
       KokkosSparse::Experimental::BsrMatrix<Scalar, Index, device_t, void, Index>;
+
+  // ELLPACK as KokkosKernels stores it: a SellMatrix of one slice, column by
+  // column (entry j of row i at i + j * rows), every row padded to the longest row
+  // with an index of -1 and a value of 0.
+  using ell_t =
+      KokkosSparse::Experimental::SellMatrix<Scalar, Index, device_t, void, Index>;
 
   // SELL-C-sigma storage. Slice s holds the C rows s*C .. s*C+C-1 (after the
   // sigma-sort), column by column: entry j of row r of the slice is at
@@ -141,6 +148,9 @@ class OperatorT {
   const crs_t& csr() const { return csr_; }
   const bsr_t& bsr() const { return bsr_; }
   const sell_t& sell() const { return sell_; }
+  const ell_t& ell() const { return ell_; }
+  // Entries per row of the ELLPACK operator (the longest row); 0 for other formats.
+  Index ell_width() const { return ell_width_; }
 
   // Analytic cost of one spmv over this operator. See Result.hpp for the
   // useful-flops / real-bytes convention.
@@ -163,6 +173,8 @@ class OperatorT {
   crs_t csr_;
   bsr_t bsr_;
   sell_t sell_;
+  ell_t ell_;
+  Index ell_width_ = 0;
   double stored_values_ = 0.0;
   double fill_ratio_ = 1.0;
   double conversion_time_s_ = 0.0;

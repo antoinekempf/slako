@@ -51,6 +51,15 @@ multi-slice SELL SpMV to wrap, and `format=sell` is built by SLAKO
 (`OperatorT::sell_t`) and run by its own `spmv_sell` kernel. `spmv` refuses
 `sell` explicitly rather than treat it as BSR.
 
+What KokkosKernels does have is the one-slice limit, plain ELLPACK, and SLAKO
+exposes it as `format: ell` on `spmv` (through `KokkosSparse::Experimental::spmv`,
+which takes no handle and no algorithm and only rank-1 vectors: the format refuses
+`num_vectors` > 1 and any `spmv_algorithm` but `default` instead of ignoring them).
+It uses KokkosKernels' conventions: column by column, padding with an index of
+-1 and a value of 0. It is the point on the way from CSR to SELL where nothing is
+sorted and the whole matrix is one slice, so on a matrix with uneven rows it shows
+what the slicing and the sorting are for.
+
 Layout: slice `s` holds `C` rows column by column (entry `j` of slice row `r` at
 `slice_offsets(s) + j*C + r`), so for each column the `C` values are contiguous
 and the matching `x` entries are a gather. A slice is padded to its longest

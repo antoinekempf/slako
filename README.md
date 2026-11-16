@@ -17,17 +17,18 @@ specific to it: any MatrixMarket operator works.
 
 | Axis | Now | Planned |
 |---|---|---|
-| format | CSR, BSR, SELL-C-sigma | hybrid |
+| format | CSR, BSR, ELLPACK, SELL-C-sigma | hybrid |
 | arithmetic | fp64, fp32 | mixed fp32/fp64, Ozaki splitting |
 | index width | int32, int64 | |
 | ordering | natural, RCM (on the graph of blocks for BSR) | nested dissection |
 | kernel | SpMV, SpMM (several right-hand sides) | SpGEMM, CG, preconditioners |
 | parallelism | single node | MPI |
 
-Kernels registered today: `spmv` (KokkosKernels, CSR and BSR), `spmv_simd`
-(a hand-rolled `Kokkos::simd` CSR SpMV, to compare against it) and `spmv_sell`
-(a hand-rolled SELL-C-sigma SpMV: KokkosKernels 5.2.2 only has a single-slice
-ELLPACK, so the format has no KokkosKernels counterpart to compare with).
+Kernels registered today: `spmv` (KokkosKernels, CSR, BSR and ELLPACK),
+`spmv_simd` (a hand-rolled `Kokkos::simd` CSR SpMV, to compare against it) and
+`spmv_sell` (a hand-rolled SELL-C-sigma SpMV: KokkosKernels 5.2.2 only has a
+single-slice ELLPACK, which is the `ell` format and the one-slice limit of
+`sell`).
 
 **Platforms.** Linux is the target (x86_64 and aarch64, workstation or
 cluster). Validated execution spaces: Serial and OpenMP. GPU backends (CUDA,

@@ -23,6 +23,10 @@ namespace slako {
 // since its layout is a runtime choice (`vector_layout`) over a compile-time
 // view type.
 //
+// format=ell is KokkosKernels' SellMatrix, a single-slice ELLPACK. Its SpMV takes
+// no handle and no algorithm and is rank-1 only, so that format refuses
+// `num_vectors` > 1 and any `spmv_algorithm` but `default` rather than ignore them.
+//
 // Note how little code there is here: KokkosSparse::spmv dispatches on the
 // matrix type, so the CSR and BSR paths share a single body. The framework's
 // job is the measurement protocol around the call, not the call itself.

@@ -27,7 +27,7 @@ rather than run a different experiment from the one you wrote
 | `experiments/v0_spmv.yaml` | CSR versus BSR, across block size, on a DG-Q3 operator |
 | `experiments/precision_and_index_width.yaml` | what fp32 values and 32-bit indices buy, for CSR and BSR, against the bandwidth model |
 | `experiments/spmm_num_vectors.yaml` | how throughput moves with the number of right-hand sides and the layout of the multi-vectors, for CSR and BSR |
-| `experiments/sell_c_sigma.yaml` | what SELL-C-sigma padding costs and what sorting buys back, against CSR, on an unstructured FEM operator |
+| `experiments/sell_c_sigma.yaml` | what SELL-C-sigma padding costs and what sorting buys back, against CSR and plain ELLPACK, on an unstructured FEM operator |
 | `experiments/spmm_hand_rolled_kernels.yaml` | SpMM on `spmv`, `spmv_simd` and `spmv_sell` across the vector count and the layout of X and Y, on an unstructured FEM operator |
 | `experiments/rcm_reordering.yaml` | what a reverse Cuthill-McKee ordering buys, on an unstructured FEM operator, from a random and from a sweep numbering |
 
@@ -90,7 +90,7 @@ Every axis value is read as a string; `block_size: [4]` and `["4"]` are the same
 
 | axis | values | notes |
 |---|---|---|
-| `format` | `csr`, `bsr`, `sell` | `sell` is SELL-C-sigma (sliced ELLPACK), run only by the `spmv_sell` kernel: KokkosKernels' `spmv` refuses it. Needs `block_size` 1 |
+| `format` | `csr`, `bsr`, `sell`, `ell` | `sell` is SELL-C-sigma (sliced ELLPACK), run only by the `spmv_sell` kernel: KokkosKernels' `spmv` refuses it. `ell` is plain ELLPACK (every row padded to the longest row of the matrix), KokkosKernels' own single-slice `SellMatrix`, run by `spmv`; its SpMV has no algorithm choice and is rank-1 only, so it needs `spmv_algorithm: default` and `num_vectors: 1`. Both need `block_size` 1 |
 | `sell_c` | 1 to 64 | rows per slice, for `sell` (default 8). The slice is stored column by column, so a SIMD unit or a warp walks `C` rows in lockstep; every slice is padded to its longest row |
 | `sell_sigma` | any positive integer | for `sell` (default 1): rows are sorted by decreasing length inside windows of `sigma` consecutive rows before slicing, to cut the padding. 1 is no sorting; a window of the whole matrix is the most a sort can do. With `sigma` > 1 the kernel writes `y` through the row permutation, and that indirect write is in the timed region |
 | `block_size` | any positive integer | must be 1 for `csr`; must divide the row count for `bsr` |

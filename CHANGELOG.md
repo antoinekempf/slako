@@ -34,6 +34,10 @@ compatible bumps its schema, not just the release number.
   platform, a baseline for `rcm`) and `degree` (block rows by increasing
   degree, stable). Both work on the graph of blocks like `rcm`, for CSR and BSR;
   `random` reports its seed as `reorder_seed`.
+- `format: ell`, plain ELLPACK through KokkosKernels' own single-slice
+  `SellMatrix`, run by `spmv`. Its SpMV is rank-1 only and has no algorithm
+  choice, so `num_vectors` > 1 and any `spmv_algorithm` but `default` are
+  refused rather than ignored. Reports `ell_width`.
 - `format: sell`, SELL-C-sigma, with `sell_c` (slice height, 1 to 64) and
   `sell_sigma` (sorting window), run by a new hand-rolled `spmv_sell` kernel
   (KokkosKernels 5.2.2 only has a single-slice ELLPACK). Padding is counted in

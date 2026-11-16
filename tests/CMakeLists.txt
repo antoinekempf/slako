@@ -1,4 +1,30 @@
-foreach(t types core arith_index spmm reorder sell sell_simd ell expander matrix operator spmv spmv_simd generator runner permutation rcm delaunay fem reporter)
+# One test per line, in alphabetical order: branches that each add a test then touch
+# different lines and merge without conflicts (on a single line they all collided).
+set(SLAKO_TESTS
+  arith_index
+  core
+  delaunay
+  ell
+  expander
+  fem
+  generator
+  matrix
+  operator
+  permutation
+  rcm
+  reorder
+  reporter
+  runner
+  sell
+  sell_simd
+  spmm
+  spmv
+  spmv_simd
+  types
+  verification
+)
+
+foreach(t IN LISTS SLAKO_TESTS)
   add_executable(test_${t} test_${t}.cpp)
   target_link_libraries(test_${t} PRIVATE slako)
   target_compile_options(test_${t} PRIVATE -UNDEBUG)

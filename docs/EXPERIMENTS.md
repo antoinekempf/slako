@@ -151,7 +151,10 @@ are checked inside the kernel against that kernel's own single-vector path on th
 same operator (not against the reference, which has one column), and a wrong column fails the
 point with a message naming it.
 
-`verify.reference` may only name axes that appear in `axes`; a reference that
+`verify.reference` may name the `kernel` (`reference: {kernel: spmv, format: csr}`),
+which is worth doing as soon as there are several: otherwise the reference is the
+first point that matches, and that depends on the order the kernels are listed in.
+Otherwise it may only name axes that appear in `axes`; a reference that
 mentions an axis you left out matches nothing, and `validate` says so.
 
 fp32 cannot meet an fp64 tolerance, so a point whose `arith` is `fp32`, or
@@ -162,7 +165,10 @@ reference in fp64.
 
 A point whose result is outside its tolerance is recorded with
 `verification.passed: false`. It is still written: a fast wrong kernel is
-something to see, not to hide.
+something to see, not to hide. `passed` is true only if the comparison was made
+(`performed: true`) and within tolerance: a kernel with no vector output is
+`performed: false, passed: false`, and one whose result has a different size from
+the reference's fails the point with an error rather than being skipped.
 
 ### Matrix sources
 

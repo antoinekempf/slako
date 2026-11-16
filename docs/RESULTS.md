@@ -76,15 +76,16 @@ df = df.sort_values("provenance.timestamp_utc").drop_duplicates(
 Captured once per process and written on **every** line, so a file stays
 meaningful after being concatenated with another: SLAKO and Kokkos /
 KokkosKernels versions, git commit of SLAKO (with `-dirty` if the tree had
-uncommitted changes when CMake configured; see below), compiler and flags, build
+uncommitted changes to tracked files when it was built; see below), compiler and flags, build
 type, Kokkos execution space and `concurrency`, `cpu_model`, `llc_bytes`,
 `OMP_NUM_THREADS` / `OMP_PROC_BIND` / `OMP_PLACES`, and, under SLURM, the job id,
 partition, tasks and CPUs per task. The machine's hostname is deliberately not
 recorded.
 
-`git_sha` is captured when CMake **configures**, not when it builds: after a few
-commits without reconfiguring it is stale. Reconfigure before taking numbers you
-intend to cite.
+`git_sha` is resolved at **build** time, so it matches the sources the binary was
+built from. `-dirty` means tracked files differed from `HEAD`; untracked files
+(local experiments, results) do not count. `unknown` means the build had no git
+(a release tarball, for instance).
 
 ## Conventions
 

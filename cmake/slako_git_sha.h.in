@@ -1,0 +1,3 @@
+// Generated at build time by cmake/GitSha.cmake. Do not edit.
+#pragma once
+#define SLAKO_GIT_SHA "@SLAKO_GIT_SHA@"

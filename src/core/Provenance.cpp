@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: CeCILL-B
 #include <slako/core/Provenance.hpp>
+#include <slako_git_sha.h>
 
 #ifdef __APPLE__
 #include <sys/sysctl.h>

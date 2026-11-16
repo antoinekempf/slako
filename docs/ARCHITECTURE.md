@@ -148,8 +148,11 @@ pattern.
   on a block-diagonal fixture to catch a regression here.
 - `SPMV_NATIVE_MERGE_PATH` is rejected by KokkosKernels for BsrMatrix; the V0
   experiment prunes that combination by constraint.
-- The git SHA in provenance is captured at *configure* time, not build time, so
-  it goes stale after a few commits without reconfiguring.
+- The git SHA in provenance is resolved at *build* time (`cmake/GitSha.cmake`,
+  run by the `slako_git_sha` target on every build). The generated header is
+  rewritten only when it changes, so only `Provenance.cpp` is recompiled. The
+  `-dirty` suffix covers tracked files (staged or not) against `HEAD`;
+  untracked files are ignored, and `unknown` means no git was available.
 - `_SC_LEVEL3_CACHE_SIZE` (`Provenance.cpp`, `Runner.cpp`) is a glibc extension,
   absent on other libcs (macOS's, for one). Guarded behind `#ifdef`; on a libc
   where it is missing, `llc_bytes` reports 0 (already the documented value for

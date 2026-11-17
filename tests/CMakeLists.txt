@@ -9,6 +9,7 @@ set(SLAKO_TESTS
   ell
   environment
   expander
+  families
   fem
   generator
   matrix

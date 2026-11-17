@@ -27,6 +27,7 @@ rather than run a different experiment from the one you wrote
 | `experiments/v0_spmv.yaml` | CSR versus BSR, across block size, on a DG-Q3 operator |
 | `experiments/precision_and_index_width.yaml` | what fp32 values and 32-bit indices buy, for CSR and BSR, against the bandwidth model |
 | `experiments/spmm_num_vectors.yaml` | how throughput moves with the number of right-hand sides and the layout of the multi-vectors, for CSR and BSR |
+| `experiments/matrix_families.yaml` | what padding costs on a regular grid and on a power-law graph: CSR, ELLPACK and SELL-C-sigma on stencils and R-MAT |
 | `experiments/sell_c_sigma.yaml` | what SELL-C-sigma padding costs and what sorting buys back, against CSR and plain ELLPACK, on an unstructured FEM operator |
 | `experiments/spmm_hand_rolled_kernels.yaml` | SpMM on `spmv`, `spmv_simd` and `spmv_sell` across the vector count and the layout of X and Y, on an unstructured FEM operator |
 | `experiments/rcm_reordering.yaml` | what a reverse Cuthill-McKee ordering buys, on an unstructured FEM operator, from a random and from a sweep numbering |
@@ -97,7 +98,7 @@ Every axis value is read as a string; `block_size: [4]` and `["4"]` are the same
 
 | axis | values | notes |
 |---|---|---|
-| `format` | `csr`, `bsr`, `sell`, `ell` | `sell` is SELL-C-sigma (sliced ELLPACK), run only by the `spmv_sell` kernel: KokkosKernels' `spmv` refuses it. `ell` is plain ELLPACK (every row padded to the longest row of the matrix), KokkosKernels' own single-slice `SellMatrix`, run by `spmv`; its SpMV has no algorithm choice and is rank-1 only, so it needs `spmv_algorithm: default` and `num_vectors: 1`. Both need `block_size` 1 |
+| `format` | `csr`, `bsr`, `sell`, `ell` | `sell` is SELL-C-sigma (sliced ELLPACK), run only by the `spmv_sell` kernel: KokkosKernels' `spmv` refuses it. `ell` is plain ELLPACK (every row padded to the longest row of the matrix), KokkosKernels' own single-slice `SellMatrix`, run by `spmv`; its SpMV has no algorithm choice and is rank-1 only, so it needs `spmv_algorithm: default` and `num_vectors: 1`. Both need `block_size` 1. The padded formats are refused, with the numbers, if their storage would take more than 80% of the physical memory (ELLPACK on an irregular matrix can ask for hundreds of times the matrix); `SLAKO_MAX_STORAGE_BYTES` sets the limit yourself |
 | `sell_c` | 1 to 64 | rows per slice, for `sell` (default 8). The slice is stored column by column, so a SIMD unit or a warp walks `C` rows in lockstep; every slice is padded to its longest row |
 | `sell_sigma` | any positive integer | for `sell` (default 1): rows are sorted by decreasing length inside windows of `sigma` consecutive rows before slicing, to cut the padding. 1 is no sorting; a window of the whole matrix is the most a sort can do. With `sigma` > 1 the kernel writes `y` through the row permutation, and that indirect write is in the timed region |
 | `block_size` | any positive integer | must be 1 for `csr`; must divide the row count for `bsr` |
@@ -183,6 +184,9 @@ the reference's fails the point with an error rather than being skipped.
 |---|---|---|
 | `dg_structured` | `nx ny nz p` | sparsity of a discontinuous-Galerkin operator on a structured hexahedral grid; `(p+1)^3` DOFs per cell, dense cell-to-cell blocks, 6 face neighbours. Generated, nothing to download |
 | `fem_unstructured` | `n`, `seed` (default 1), `numbering` (`random` or `lexicographic`) | P1 finite-element Laplacian on a random Delaunay tetrahedral mesh of `n` nodes; about 16 neighbours per node on average. Pure-Neumann stiffness matrix (singular): for SpMV and ordering, not for solver studies. One scalar DOF per node, so use `csr` |
+| `stencil` | `nx` (`ny`, `nz` default 1), `stencil` = `face` (default) or `box` | a regular grid, the discrete Laplacian with Dirichlet boundaries: 7, 5 or 3 entries a row for `face` in 3D, 2D, 1D, and 27, 9 or 3 for `box`. The most regular structure there is. Generated |
+| `rmat` | `scale` (`2^scale` rows, 1 to 26), `edge_factor` (default 8), `a` `b` `c` (default 0.57 0.19 0.19), `seed` (default 1), `symmetric` (default true), `scramble` (default true) | a power-law graph (R-MAT, as in Graph500): a few rows hold most of the entries and some hold none. Self-loops dropped, repeated edges merged. `scramble: false` leaves the hubs in the first rows, the worst case for a static split of the rows between threads. Generated |
+| `block_random` | `nb` (block rows), `b` (block size), `k` (random block columns per block row, default 4), `seed` | dense `b x b` blocks at random block columns, pattern symmetric: BSR at `b` (or a divisor) has fill ratio 1, with the poor `x` reuse of a scattered structure, which the grid-like DG operator does not have. Generated |
 | `matrix_market` | `path` | any MatrixMarket coordinate file: `general` or `symmetric` (expanded), `real` or `pattern`. The matrix must be square. `path` is relative to where you run the engine -- prefer an absolute path |
 
 The generated sources are reproducible from the YAML alone, on any machine, with

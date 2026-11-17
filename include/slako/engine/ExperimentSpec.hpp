@@ -61,6 +61,13 @@ struct ExperimentSpec {
     // a second) and record it with the fraction of it each point reaches. Size of
     // each array in MiB; 0 picks it from the cache size.
     bool bandwidth = true;
+    // Keep measuring past `repetitions` until the 95% confidence interval of the median
+    // is this tight, as a fraction of the median (0.02: the median is known to +-2%),
+    // or until max_repetitions or timeout_s. 0 (the default) measures exactly
+    // `repetitions` (and min_time_s), as before. Whatever stops the measurement is
+    // recorded as `stop_reason`.
+    double target_ci = 0.0;
+    int max_repetitions = 1000;
     int bandwidth_array_mib = 0;
   };
 

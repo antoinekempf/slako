@@ -20,6 +20,13 @@ DerivedMetrics DerivedMetrics::from(const RunRecord& r, const std::string& stati
   d.gbps_min = r.cost.bytes_min / d.time_s / 1e9;
   d.gbps_max = r.cost.bytes_max / d.time_s / 1e9;
   d.rel_mad = r.samples.mad() / r.samples.median();
+  const auto ci = r.samples.median_interval(0.95);
+  if (ci.coverage > 0.0) {
+    d.time_ci95_lo_s = ci.lo;
+    d.time_ci95_hi_s = ci.hi;
+    d.ci95_coverage = ci.coverage;
+    d.ci95_rel_halfwidth = (ci.hi - ci.lo) / 2.0 / r.samples.median();
+  }
   const auto ceiling = r.bandwidth.find("read_gbps");
   if (ceiling != r.bandwidth.end() && ceiling->second > 0.0) {
     d.read_bw_fraction_lo = d.gbps_min / ceiling->second;
@@ -46,8 +53,8 @@ class ConsoleReporter final : public Reporter {
           << std::setw(4) << "nv" << std::setw(7) << "layout" << std::setw(11) << "sell"
           << std::setw(18) << "algo" << std::right << std::setw(11) << "time[ms]"
           << std::setw(10) << "GFLOP/s" << std::setw(10) << "GB/s_lo" << std::setw(10)
-          << "GB/s_hi" << std::setw(9) << "bw%" << std::setw(9) << "relMAD"
-          << std::setw(8) << "verif" << '\n';
+          << "GB/s_hi" << std::setw(9) << "bw%" << std::setw(8) << "ci95%" << std::setw(9)
+          << "relMAD" << std::setw(8) << "verif" << '\n';
       header_ = true;
     }
     auto cfg = [&](const char* k) {
@@ -76,11 +83,20 @@ class ConsoleReporter final : public Reporter {
          << d.read_bw_fraction_hi * 100;
       bw = os.str();
     }
+    // Half-width of the 95% confidence interval of the median, in percent of it; a
+    // trailing `*` when there were too few samples for the interval to reach 95%.
+    std::string ci = "-";
+    if (d.ci95_coverage > 0.0) {
+      std::ostringstream os;
+      os << std::fixed << std::setprecision(1) << d.ci95_rel_halfwidth * 100
+         << (d.ci95_coverage < 0.95 ? "*" : "");
+      ci = os.str();
+    }
     os_ << std::setw(18) << cfg("spmv_algorithm") << std::right << std::fixed
         << std::setprecision(3) << std::setw(11) << d.time_s * 1e3 << std::setprecision(2)
         << std::setw(10) << d.gflops << std::setw(10) << d.gbps_min << std::setw(10)
-        << d.gbps_max << std::setw(9) << bw << std::setprecision(1) << std::setw(8)
-        << d.rel_mad * 100 << "%" << std::setw(8)
+        << d.gbps_max << std::setw(9) << bw << std::setw(8) << ci << std::setprecision(1)
+        << std::setw(8) << d.rel_mad * 100 << "%" << std::setw(8)
         << (!r.verification.performed ? "n/a" : (r.verification.passed ? "ok" : "FAIL"))
         << '\n';
   }
@@ -130,6 +146,12 @@ nlohmann::json to_json(const RunRecord& r, const std::string& statistic) {
                   {"gbps_min", d.gbps_min},
                   {"gbps_max", d.gbps_max},
                   {"rel_mad", d.rel_mad}};
+  if (d.ci95_coverage > 0.0) {
+    j["derived"]["time_ci95_lo_s"] = d.time_ci95_lo_s;
+    j["derived"]["time_ci95_hi_s"] = d.time_ci95_hi_s;
+    j["derived"]["ci95_rel_halfwidth"] = d.ci95_rel_halfwidth;
+    j["derived"]["ci95_coverage"] = d.ci95_coverage;
+  }
   if (!r.bandwidth.empty()) {
     j["derived"]["read_bw_fraction_lo"] = d.read_bw_fraction_lo;
     j["derived"]["read_bw_fraction_hi"] = d.read_bw_fraction_hi;

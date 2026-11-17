@@ -208,21 +208,51 @@ RunRecord Runner::execute_one(const RunSpec& rs, const result_view_t& reference)
     // Both conditions must be met: `repetitions` guards statistical validity,
     // `min_time_s` guards against a kernel so fast that timer resolution
     // dominates. Whichever binds, binds.
+    //
+    // With a target_ci the measurement then goes on until the 95% confidence interval
+    // of the median is that tight, a point that settles quickly costing little and a
+    // noisy one getting the samples it needs, up to max_repetitions. A third reason to
+    // stop is the timeout. Whichever it was is recorded.
     Kokkos::Timer budget;
     int rep = 0;
-    while (rep < spec_.measure.repetitions ||
-           budget.seconds() < spec_.measure.min_time_s) {
+    const double target = spec_.measure.target_ci;
+    bool ci_reached = false;
+    std::string stop_reason = "repetitions";
+    while (true) {
+      const bool minimum_done = rep >= spec_.measure.repetitions &&
+                                budget.seconds() >= spec_.measure.min_time_s;
+      if (minimum_done) {
+        if (target <= 0.0) break;
+        if (ci_reached) {
+          stop_reason = "target_ci";
+          break;
+        }
+        if (rep >= spec_.measure.max_repetitions) {
+          stop_reason = "max_repetitions";
+          break;
+        }
+      }
       if (spec_.measure.flush_cache) flush_cache();
       Kokkos::Timer t;
       kernel->run();
       Kokkos::fence();
       rec.samples.add(t.seconds());
       ++rep;
+      // Checked at growing intervals: sorting the samples at every repetition would
+      // cost more than it saves on a long measurement.
+      if (target > 0.0 && rep >= spec_.measure.repetitions &&
+          rep % std::max(5, rep / 20) == 0) {
+        const auto ci = rec.samples.median_interval(0.95);
+        ci_reached =
+            ci.coverage >= 0.95 && (ci.hi - ci.lo) / 2.0 <= target * rec.samples.median();
+      }
       if (budget.seconds() > spec_.measure.timeout_s) {
         rec.notes["truncated"] = "timeout after " + std::to_string(rep) + " repetitions";
+        stop_reason = "timeout";
         break;
       }
     }
+    rec.notes["stop_reason"] = stop_reason;
 
     rec.environment = environment_during(env_before, sample_environment());
 

@@ -40,6 +40,10 @@ struct RunRecord {
   // read before warmup and after the last repetition, "a->b" for a field that
   // changed in between.
   std::map<std::string, std::string> environment;
+  // The memory-bandwidth ceiling of the machine at this thread count, measured once
+  // at the start of the run (see core/Bandwidth.hpp): the same for every record of the
+  // run. Empty if measure.bandwidth was off.
+  std::map<std::string, double> bandwidth;
 
   Cost cost;
   Samples samples;

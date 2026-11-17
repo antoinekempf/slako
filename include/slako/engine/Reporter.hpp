@@ -15,11 +15,17 @@ namespace slako {
 //   gbps_min = cost.bytes_min / time / 1e9    perfect reuse of x
 //   gbps_max = cost.bytes_max / time / 1e9    no reuse of x
 //   rel_mad  = mad / median                   stability, not an error bar
+//   read_bw_fraction_lo/hi = gbps_min/max / the machine's measured read bandwidth
+//                                              (only if the record carries one)
+//
+// A fraction above 1 means the data came from cache, not from memory: compare
+// `working_set_bytes` with `llc_bytes` before reading it as a bandwidth.
 //
 // Both bandwidth bounds are always emitted. Publishing only one invites
 // picking the flattering one after the fact.
 struct DerivedMetrics {
   double time_s = 0, gflops = 0, gbps_min = 0, gbps_max = 0, rel_mad = 0;
+  double read_bw_fraction_lo = 0, read_bw_fraction_hi = 0;  // 0: no ceiling in the record
   static DerivedMetrics from(const RunRecord&, const std::string& statistic);
 };
 

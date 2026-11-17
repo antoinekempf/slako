@@ -2,6 +2,7 @@
 # different lines and merge without conflicts (on a single line they all collided).
 set(SLAKO_TESTS
   arith_index
+  bandwidth
   core
   delaunay
   ell

@@ -6,6 +6,7 @@
 //   slako_engine validate experiments/v0_spmv.yaml   check the file
 //   slako_engine expand   experiments/v0_spmv.yaml   print the sweep, allocate nothing
 //   slako_engine run      experiments/v0_spmv.yaml   measure, write the JSONL
+//   slako_engine bandwidth                           the memory-bandwidth ceiling, now
 //   slako_engine run      experiments/v0_spmv.yaml --threads 1,2,4,8
 //                                                    the same, once per thread count
 //
@@ -30,6 +31,7 @@ extern char** environ;
 
 #include <Kokkos_Core.hpp>
 
+#include <slako/core/Bandwidth.hpp>
 #include <slako/core/Environment.hpp>
 #include <slako/core/Provenance.hpp>
 #include <slako/engine/Expander.hpp>
@@ -40,9 +42,10 @@ extern char** environ;
 
 namespace {
 int usage() {
-  std::cerr << "usage: slako_engine <env|validate|expand|run> [experiment.yaml]\n"
-               "       slako_engine run experiment.yaml --threads 1,2,4,8 "
-               "[--thread-rounds N]\n";
+  std::cerr
+      << "usage: slako_engine <env|bandwidth|validate|expand|run> [experiment.yaml]\n"
+         "       slako_engine run experiment.yaml --threads 1,2,4,8 "
+         "[--thread-rounds N]\n";
   return 2;
 }
 
@@ -231,6 +234,15 @@ int main(int argc, char** argv) {
         std::cout << kv.first << ": " << kv.second << '\n';
       std::cout << "clock_probe_giter_s: " << now.clock_probe_giter_s << '\n';
       rc = 0;
+    } else if (cmd == "bandwidth") {
+      // What this machine moves per second at this thread count: the ceiling the
+      // GB/s of a record are read against.
+      const auto bw = slako::measure_bandwidth();
+      std::cout << "concurrency: " << bw.concurrency << '\n'
+                << "array_mib: " << bw.array_bytes / (1 << 20) << '\n'
+                << "read_gbps: " << bw.read_gbps << '\n'
+                << "triad_gbps: " << bw.triad_gbps << '\n';
+      rc = 0;
     } else if (opts.yaml.empty()) {
       rc = usage();
     } else {
@@ -276,6 +288,13 @@ int main(int argc, char** argv) {
         });
         runner.round_offset = opts.round_offset;
         runner.run(sweep);
+        // The ceiling again: the first one is what every record was measured against.
+        if (runner.bandwidth().measured()) {
+          const auto after = slako::measure_bandwidth(
+              static_cast<std::size_t>(runner.bandwidth().array_bytes));
+          const std::string moved = slako::bandwidth_warning(runner.bandwidth(), after);
+          if (!moved.empty()) std::cerr << "[slako] warning: " << moved << '\n';
+        }
         jsonl->finish();
         console->finish();
         const std::string steady = slako::steadiness_warning(probe_rates);

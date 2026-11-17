@@ -137,6 +137,7 @@ ctest --test-dir build
 ./build/slako_engine validate experiments/v0_spmv.yaml # check the file
 ./build/slako_engine expand experiments/v0_spmv.yaml   # inspect the sweep
 ./build/slako_engine run    experiments/v0_spmv.yaml   # measure
+./build/slako_engine bandwidth                         # the memory-bandwidth ceiling
 ```
 
 With an OpenMP build, set the thread count and placement yourself, and keep

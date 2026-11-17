@@ -58,7 +58,8 @@ df = df.sort_values("provenance.timestamp_utc").drop_duplicates(
 | `cost` | analytic work for one SpMV: see "Conventions" |
 | `timing.samples_s` | **one sample per repetition**, never a total divided by N. Re-derive any statistic you prefer from them |
 | `timing.setup_time_s` | conversion, handle creation, allocation, reordering: untimed by contract, reported so you can apply your own amortization |
-| `derived` | computed in exactly one place (`DerivedMetrics`), from the samples and `cost`: `time_s` is the median (or min), `gflops = flops / time_s`, `gbps_min/max = bytes_min/max / time_s`, `rel_mad = MAD / median` |
+| `derived` | computed in exactly one place (`DerivedMetrics`), from the samples and `cost`: `time_s` is the median (or min), `gflops = flops / time_s`, `gbps_min/max = bytes_min/max / time_s`, `rel_mad = MAD / median`; with a `bandwidth` block also `read_bw_fraction_lo/hi`, the two GB/s over the machine's measured read bandwidth |
+| `bandwidth` | the memory-bandwidth ceiling of the machine at this thread count, measured once at the start of the run (absent if `measure.bandwidth` is off): see below |
 | `verification` | relative 2-norm against the sweep's reference point (see `docs/EXPERIMENTS.md`). `performed: false` if verification was off or the kernel has no vector output |
 | `provenance` | everything needed to reproduce the number: see below |
 
@@ -79,6 +80,33 @@ df = df.sort_values("provenance.timestamp_utc").drop_duplicates(
 | `reorder_seed` | when `reorder` is `random` | seed of the random permutation |
 | `profile_bandwidth_reordered` | when `reorder` is not `natural` | profile bandwidth after reordering, to compare with `matrix_stats.profile_bandwidth` |
 | `truncated` | any | the point hit `timeout_s` and has fewer repetitions than requested |
+
+### `bandwidth`
+
+An SpMV is limited by memory, and `gbps_min` / `gbps_max` say little on their own:
+40 GB/s is excellent on one laptop core and poor on a server socket. Each run
+therefore measures, before its first point, what the machine can actually move **at
+the run's thread count** (so every process of a `--threads` sweep has its own), and
+every record carries it:
+
+| key | meaning |
+|---|---|
+| `read_gbps` | a sum over one large array: pure reads, the closest to an SpMV (it reads the matrix and `x` and writes only `y`). Best of several repetitions, as STREAM reports it |
+| `triad_gbps` | `a = b + s*c`, STREAM's convention: 24 bytes per element (two reads, one write; the write-allocate read some CPUs add is not counted) |
+| `array_bytes` | size of each array: at least 128 MiB and, when the machine reports its last-level cache, at least four times it (STREAM's rule) |
+| `concurrency` | the threads it was measured with |
+
+`derived.read_bw_fraction_lo` and `_hi` are `gbps_min` and `gbps_max` over
+`read_gbps`: **the share of the achievable read bandwidth that the point's two
+traffic models reach**, which is the figure comparable between machines and between
+thread counts. Read it with care: a fraction above 1 means the data came from cache,
+not memory (compare `working_set_bytes` with `llc_bytes`), and the fraction is only
+as good as the traffic model behind `gbps_min`/`gbps_max`. The console table shows
+it as `bw%` (`lo-hi`, in percent).
+
+The ceiling is measured again when the run ends, and a warning is printed if it moved
+by more than 10%: the first figure is what every record was compared with.
+`slako_engine bandwidth` prints it on its own. It costs about a second per process.
 
 ### `environment`
 

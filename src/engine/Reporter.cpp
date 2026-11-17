@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iomanip>
 #include <nlohmann/json.hpp>
+#include <sstream>
 
 namespace slako {
 
@@ -19,6 +20,11 @@ DerivedMetrics DerivedMetrics::from(const RunRecord& r, const std::string& stati
   d.gbps_min = r.cost.bytes_min / d.time_s / 1e9;
   d.gbps_max = r.cost.bytes_max / d.time_s / 1e9;
   d.rel_mad = r.samples.mad() / r.samples.median();
+  const auto ceiling = r.bandwidth.find("read_gbps");
+  if (ceiling != r.bandwidth.end() && ceiling->second > 0.0) {
+    d.read_bw_fraction_lo = d.gbps_min / ceiling->second;
+    d.read_bw_fraction_hi = d.gbps_max / ceiling->second;
+  }
   return d;
 }
 
@@ -40,7 +46,8 @@ class ConsoleReporter final : public Reporter {
           << std::setw(4) << "nv" << std::setw(7) << "layout" << std::setw(11) << "sell"
           << std::setw(18) << "algo" << std::right << std::setw(11) << "time[ms]"
           << std::setw(10) << "GFLOP/s" << std::setw(10) << "GB/s_lo" << std::setw(10)
-          << "GB/s_hi" << std::setw(9) << "relMAD" << std::setw(8) << "verif" << '\n';
+          << "GB/s_hi" << std::setw(9) << "bw%" << std::setw(9) << "relMAD"
+          << std::setw(8) << "verif" << '\n';
       header_ = true;
     }
     auto cfg = [&](const char* k) {
@@ -60,11 +67,20 @@ class ConsoleReporter final : public Reporter {
       return;
     }
     const auto d = DerivedMetrics::from(r, statistic_);
+    // Share of the machine's measured read bandwidth, between the two traffic
+    // models ("-" if the run did not measure one).
+    std::string bw = "-";
+    if (d.read_bw_fraction_hi > 0.0) {
+      std::ostringstream os;
+      os << std::fixed << std::setprecision(0) << d.read_bw_fraction_lo * 100 << "-"
+         << d.read_bw_fraction_hi * 100;
+      bw = os.str();
+    }
     os_ << std::setw(18) << cfg("spmv_algorithm") << std::right << std::fixed
         << std::setprecision(3) << std::setw(11) << d.time_s * 1e3 << std::setprecision(2)
         << std::setw(10) << d.gflops << std::setw(10) << d.gbps_min << std::setw(10)
-        << d.gbps_max << std::setprecision(1) << std::setw(8) << d.rel_mad * 100 << "%"
-        << std::setw(8)
+        << d.gbps_max << std::setw(9) << bw << std::setprecision(1) << std::setw(8)
+        << d.rel_mad * 100 << "%" << std::setw(8)
         << (!r.verification.performed ? "n/a" : (r.verification.passed ? "ok" : "FAIL"))
         << '\n';
   }
@@ -114,6 +130,11 @@ nlohmann::json to_json(const RunRecord& r, const std::string& statistic) {
                   {"gbps_min", d.gbps_min},
                   {"gbps_max", d.gbps_max},
                   {"rel_mad", d.rel_mad}};
+  if (!r.bandwidth.empty()) {
+    j["derived"]["read_bw_fraction_lo"] = d.read_bw_fraction_lo;
+    j["derived"]["read_bw_fraction_hi"] = d.read_bw_fraction_hi;
+    j["bandwidth"] = r.bandwidth;
+  }
 
   j["verification"] = {{"performed", r.verification.performed},
                        {"passed", r.verification.passed},

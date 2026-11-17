@@ -20,19 +20,26 @@ specific to it: any MatrixMarket operator works.
 | format | CSR, BSR, ELLPACK, SELL-C-sigma | hybrid |
 | arithmetic | fp64, fp32 | mixed fp32/fp64, Ozaki splitting |
 | index width | int32, int64 | |
-| ordering | natural, RCM (on the graph of blocks for BSR) | nested dissection |
+| ordering | natural, RCM, random, degree (all on the graph of blocks for BSR) | nested dissection |
 | kernel | SpMV, SpMM (several right-hand sides) | SpGEMM, CG, preconditioners |
 | parallelism | single node | MPI |
 
-Kernels registered today: `spmv` (KokkosKernels, CSR, BSR and ELLPACK),
-`spmv_simd` (a hand-rolled `Kokkos::simd` CSR SpMV, to compare against it) and
-`spmv_sell` (a hand-rolled SELL-C-sigma SpMV: KokkosKernels 5.2.2 only has a
-single-slice ELLPACK, which is the `ell` format and the one-slice limit of
-`sell`) and `spmv_sell_simd` (the same SELL loop with explicit `Kokkos::simd`).
+Kernels registered today:
+
+- `spmv`: KokkosKernels, for CSR, BSR and ELLPACK (one or several vectors, except
+  ELLPACK, whose KokkosKernels SpMV is rank-1 only).
+- `spmv_simd`: a hand-rolled CSR SpMV with explicit `Kokkos::simd`, to compare
+  against it.
+- `spmv_sell`: a hand-rolled SELL-C-sigma SpMV. KokkosKernels 5.2.2 only has a
+  single-slice ELLPACK, which is the `ell` format and the one-slice limit of `sell`.
+- `spmv_sell_simd`: the same SELL loop with explicit `Kokkos::simd`, one vector.
+
+The two SIMD kernels are scalar loops on a Kokkos built without an architecture flag
+(`simd_width: 1` in the record): build Kokkos for the machine to compare them.
 
 **Platforms.** Linux is the target (x86_64 and aarch64, workstation or
 cluster). Validated execution spaces: Serial and OpenMP. GPU backends (CUDA,
-HIP, SYCL) are not tested; `spmv_simd` in particular is host-only. macOS builds
+HIP, SYCL) are not tested; the two SIMD kernels in particular are host-only. macOS builds
 and runs but is a development platform: some provenance fields
 (`cpu_model`, `llc_bytes`) may be reported as unknown there.
 
@@ -298,10 +305,12 @@ and to accept a real operator later; it is not part of the V0 sweep.
 
 ## Status
 
-Version 0.1.0: a working single-node SpMV benchmark with verified CSR and BSR
+Last release: 0.1.0, a working single-node SpMV benchmark with verified CSR and BSR
 paths, reverse Cuthill-McKee ordering, and generated reproducible test operators.
-Known limitations are listed in `docs/ARCHITECTURE.md`; what changed is in
-[CHANGELOG.md](CHANGELOG.md).
+`main` has since gained fp32 and 64-bit-index axes, SpMM, ELLPACK and SELL-C-sigma,
+more orderings, a shuffled sweep order with rounds, and a per-record record of the
+CPU's actual speed; none of it is released yet (see "Unreleased" in
+[CHANGELOG.md](CHANGELOG.md)). Known limitations are listed in `docs/ARCHITECTURE.md`.
 
 ## Contributing
 

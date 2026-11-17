@@ -305,12 +305,12 @@ and to accept a real operator later; it is not part of the V0 sweep.
 
 ## Status
 
-Last release: 0.1.0, a working single-node SpMV benchmark with verified CSR and BSR
-paths, reverse Cuthill-McKee ordering, and generated reproducible test operators.
-`main` has since gained fp32 and 64-bit-index axes, SpMM, ELLPACK and SELL-C-sigma,
-more orderings, a shuffled sweep order with rounds, and a per-record record of the
-CPU's actual speed; none of it is released yet (see "Unreleased" in
-[CHANGELOG.md](CHANGELOG.md)). Known limitations are listed in `docs/ARCHITECTURE.md`.
+Version 0.2.0: a single-node SpMV and SpMM benchmark over CSR, BSR, ELLPACK and
+SELL-C-sigma, with fp64 and fp32 values, 32- and 64-bit indices, four orderings, a
+shuffled sweep order with rounds, a record of the CPU's actual speed around every
+measurement, and a verification that cannot pass by omission; generated reproducible
+test operators. What changed, what is compatible and the known limitations are in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Contributing
 

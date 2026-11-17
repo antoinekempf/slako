@@ -5,7 +5,22 @@ All notable changes are listed here, newest first. The result format
 versioned separately from the code: a change to either that is not backward
 compatible bumps its schema, not just the release number.
 
-## Unreleased
+## 0.2.0 -- 2026-11-17
+
+A wider space to sweep (value and index widths, several right-hand sides, two more
+sparse formats, more orderings), a measurement protocol that no longer lets the
+order of the axes or a drifting machine pass for an effect, and a verification that
+cannot pass by omission.
+
+**Compatibility.** `slako/result/v1` and `slako/experiment/v1` are unchanged:
+records gain fields and experiments gain optional keys, so a 0.1.0 result file
+reads as before and a 0.1.0 experiment runs as before. Two behaviours do change:
+points now run in a shuffled order by default (`order: sequential` gives the old
+one back), and a result whose size differs from the reference's fails its point
+instead of being recorded as verified. The public C++ headers changed too: `Operator`
+is now an alias of `OperatorT<double, int>`, `RunContext` gained fields, and a
+kernel asked for a non-default `arith`, `index_type` or `num_vectors` must report it
+or refuse it (see `CONTRIBUTING.md`).
 
 **Fixed**
 - Verification could not fail by omission, but it could pass by it: a result whose
@@ -14,6 +29,9 @@ compatible bumps its schema, not just the release number.
   is true only when the comparison was made and within tolerance.
 - `verify.reference` can name the `kernel`, so the reference of an experiment with
   several kernels no longer depends on the order they are listed in.
+- The git commit in the provenance is now resolved when building, not when
+  CMake configures, so it no longer goes stale after a commit. `-dirty` now also
+  covers staged changes; `unknown` is reported when git is unavailable.
 
 **Changed**
 - Points now run in a seeded random order by default (`measure.order: shuffled`,
@@ -83,16 +101,35 @@ compatible bumps its schema, not just the release number.
 - Constraints can name the kernel (`when: {kernel: spmv_sell}`), so a format
   only one kernel can run is pruned for the others instead of failing at run
   time.
-- `experiments/sell_c_sigma.yaml`, `experiments/precision_and_index_width.yaml` and
-  `experiments/spmm_num_vectors.yaml` and
-  `experiments/spmm_hand_rolled_kernels.yaml`.
+- Four example experiments: `experiments/precision_and_index_width.yaml`,
+  `experiments/spmm_num_vectors.yaml`, `experiments/spmm_hand_rolled_kernels.yaml`
+  and `experiments/sell_c_sigma.yaml`. Each was run at its real size to check that
+  it completes and verifies; none was timed on a stable machine.
 - The console table has `arith`, `index`, `nv`, `layout` and `sell` (C/sigma)
   columns.
 
-**Fixed**
-- The git commit in the provenance is now resolved when building, not when
-  CMake configures, so it no longer goes stale after a commit. `-dirty` now also
-  covers staged changes; `unknown` is reported when git is unavailable.
+**Known limitations**
+- Execution spaces validated: Serial and OpenMP. GPU backends are untested.
+- Single node; no MPI.
+- The SIMD kernels (`spmv_simd`, `spmv_sell_simd`) are scalar loops on a Kokkos built
+  without an architecture flag (`simd_width: 1` in the record). They were run on
+  NEON and compiled, not run, for x86 AVX2.
+- The clock probe is a relative figure and measures the core clock, not memory
+  bandwidth; a core held down for a whole sweep shows no drift inside any point (the
+  OS fields and `flag_unsteady` are what notice it).
+- `index_type: int64` is a traffic study: the matrix sources still build matrices
+  with 32-bit indices.
+- `spmv_sell` takes `sell_c` up to 64; `spmv_sell_simd` takes one vector and a
+  `sell_c` that is a multiple of the SIMD width; ELLPACK (`ell`) is rank-1 only and
+  has no algorithm choice, being KokkosKernels' own.
+- A BSR block size of 2 was seen much slower than its neighbours in Serial on Apple
+  Silicon. The cause is not established (it was not re-measured on a machine with a
+  steady clock), so no conclusion about KokkosKernels' BSR kernel is drawn here.
+- `fem_unstructured` is the pure-Neumann Laplacian (singular): for SpMV and
+  ordering, not for solver studies.
+- Reverse Cuthill-McKee runs sequentially on the host.
+- `cpu_model` and `llc_bytes` can be unknown on platforms other than Linux and
+  macOS.
 
 ## 0.1.0 -- first release
 

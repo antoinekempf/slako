@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: CeCILL-B
 cmake_minimum_required(VERSION 3.23)
 project(slako
-  VERSION 0.1.0
+  VERSION 0.2.0
   DESCRIPTION "Sparse Linear Algebra Kernel Optimization"
   LANGUAGES CXX)
 

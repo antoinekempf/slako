@@ -1,6 +1,6 @@
 [project]
 name = "slako"
-version = "0.1.0"
+version = "0.2.0"
 description = "Load and compare SLAKO JSONL result files"
 requires-python = ">=3.9"
 license = "CeCILL-B"

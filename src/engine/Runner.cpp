@@ -301,7 +301,7 @@ void Runner::run(const std::vector<RunSpec>& sweep) {
         const auto ref = references.find(matrices[mi]);
         RunRecord rec = execute_one(
             sweep[i], ref == references.end() ? result_view_t() : ref->second);
-        rec.round = round;
+        rec.round = round + round_offset;
         rec.sweep_elapsed_s = sweep_clock.seconds();
         rec.timestamp_utc = utc_now_iso();
         // Streamed immediately: a job killed mid-sweep keeps every completed point.

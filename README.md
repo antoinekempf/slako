@@ -147,6 +147,11 @@ OMP_NUM_THREADS=8 OMP_PROC_BIND=spread OMP_PLACES=threads \
   ./build/slako_engine run experiments/v0_spmv.yaml
 ```
 
+To see how a sweep scales, let the driver do it: `--threads 1,2,4,8` runs the
+experiment once per thread count (a process each, placement set for you unless you
+set it) into the same result file; see "Several thread counts at once" in
+`docs/EXPERIMENTS.md`.
+
 Output is a table on stdout and **JSON Lines under `results/`, relative to where
 you run the command**. The file is appended to, not overwritten: delete it
 before a fresh run (see [docs/RESULTS.md](docs/RESULTS.md)). Each line is one

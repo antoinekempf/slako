@@ -234,3 +234,32 @@ OMP_NUM_THREADS=8 OMP_PROC_BIND=spread OMP_PLACES=threads ./build/slako_engine r
 They are recorded in every line (`provenance.omp_*`, `provenance.concurrency`).
 An unpinned run and a pinned run at the same thread count can differ by a large
 factor, and the archive will not let you confuse them.
+
+#### Several thread counts at once
+
+```bash
+./build/slako_engine run my.yaml --threads 1,2,4,8
+./build/slako_engine run my.yaml --threads 1,2,4,8 --thread-rounds 3
+```
+
+Kokkos takes its thread count when it starts, so each count is a process of its own:
+the driver relaunches itself once per count, with `OMP_NUM_THREADS` set and, unless
+you set them, `OMP_PROC_BIND=spread` and `OMP_PLACES=threads`, and every process
+appends to the same result file. Records of different counts have the same `run_id`
+and differ by `provenance.concurrency`. The counts run in the order given (one pass
+reads best ascending); on a Serial build only `--threads 1` is accepted, and a count
+above the machine's hardware threads is warned about as oversubscribed.
+
+`--thread-rounds N` makes N passes over the list, each visiting the counts in its own
+seeded random order, with the `round` of each pass numbered after the previous one's.
+Without it a count always runs at the same moment of the sweep, so a drift of the
+machine (thermal, battery) lines up with the thread count and looks like scaling,
+the same reason the points of a sweep are shuffled. In Python,
+`slako.aggregate.strong_scaling(df)` turns the file into speedup and parallel
+efficiency per point and thread count (medians over the passes).
+
+On a CPU with performance and efficiency cores (Apple silicon, recent Intel), counts
+past the number of fast cores add slower ones: an efficiency that drops there is the
+hardware, not the kernel. A machine with more than one NUMA node places the matrix
+with the threads that first touch it (Kokkos copies host data in parallel), which has
+not been validated on a multi-socket machine yet.

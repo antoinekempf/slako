@@ -5,6 +5,19 @@ All notable changes are listed here, newest first. The result format
 versioned separately from the code: a change to either that is not backward
 compatible bumps its schema, not just the release number.
 
+## Unreleased
+
+**Added**
+- `slako_engine run exp.yaml --threads 1,2,4,8`: the experiment once per thread count,
+  each in a process of its own (Kokkos fixes its thread count at start-up), all
+  appending to the same result file, told apart by `provenance.concurrency`.
+  `OMP_NUM_THREADS` is set and, unless the user chose, `OMP_PROC_BIND=spread` and
+  `OMP_PLACES=threads`. `--thread-rounds N` makes N passes over the list in seeded
+  random orders so that a thread count does not always run at the same moment of the
+  machine's life. A Serial build accepts only `--threads 1`.
+- `slako.aggregate.strong_scaling`: speedup and parallel efficiency per point and
+  thread count, from medians over the passes, per machine.
+
 ## 0.2.0 -- 2026-11-17
 
 A wider space to sweep (value and index widths, several right-hand sides, two more

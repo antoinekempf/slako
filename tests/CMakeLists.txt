@@ -22,6 +22,7 @@ set(SLAKO_TESTS
   spmv
   spmv_simd
   sweep_order
+  threads
   types
   verification
 )
@@ -32,3 +33,10 @@ foreach(t IN LISTS SLAKO_TESTS)
   target_compile_options(test_${t} PRIVATE -UNDEBUG)
   add_test(NAME ${t} COMMAND test_${t})
 endforeach()
+
+# The driver as a process (needs the engine, which the unit tests above do not).
+add_test(NAME driver_threads
+  COMMAND ${CMAKE_COMMAND}
+    -DENGINE=$<TARGET_FILE:slako_engine>
+    -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/driver_threads
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/driver_threads.cmake)

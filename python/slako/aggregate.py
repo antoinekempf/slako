@@ -15,7 +15,7 @@ from typing import Mapping, Sequence
 
 import pandas as pd
 
-__all__ = ["load", "speedup", "collapse_rounds", "flag_unsteady"]
+__all__ = ["load", "speedup", "collapse_rounds", "flag_unsteady", "strong_scaling"]
 
 
 def load(path: str) -> pd.DataFrame:
@@ -217,3 +217,53 @@ def collapse_rounds(df: pd.DataFrame, how: str = "median") -> pd.DataFrame:
     spread = (t.max().values - t.min().values) / med * 100.0
     out["time_spread_pct"] = spread
     return out
+
+
+def strong_scaling(
+    df: pd.DataFrame,
+    how: str = "median",
+    baseline_threads: int | None = None,
+) -> pd.DataFrame:
+    """Speedup and parallel efficiency of every point against its thread count.
+
+    ``slako_engine run exp.yaml --threads 1,2,4,8`` writes one record per point per
+    thread count into the same file, told apart by ``provenance.concurrency``. This
+    gives, per point and per machine, one row per thread count with:
+
+    * ``threads``: the thread count (``provenance.concurrency``, as an integer);
+    * ``speedup``: ``time at the baseline / time at this count``;
+    * ``efficiency``: ``speedup / (threads / baseline threads)``, 1.0 being linear
+      scaling.
+
+    The baseline is the smallest thread count of the point, or ``baseline_threads``
+    if given (a point that was not run at it gets ``NaN``, not a wrong figure).
+    Repeated records of the same point and thread count (``measure.rounds``,
+    ``--thread-rounds``, appended runs) are first combined with ``collapse_rounds``
+    and ``how``, so a speedup is a ratio of two medians, not of two single runs.
+    Points are told apart by ``run_id`` and the machine (CPU model and execution
+    space), so a file from several machines is read per machine.
+
+    Mind what a thread count means on the machine: on a CPU with performance and
+    efficiency cores (Apple silicon, recent Intel), counts past the number of fast
+    cores add slower cores, and an efficiency that falls there is the hardware, not
+    the kernel.
+    """
+    c = collapse_rounds(df, how=how)
+    c["threads"] = pd.to_numeric(c["provenance.concurrency"], errors="coerce")
+    keys = [k for k in ("run_id", "provenance.cpu_model", "provenance.exec_space")
+            if k in c.columns]
+
+    def base_threads(group: pd.Series) -> float:
+        return float(baseline_threads) if baseline_threads is not None else float(group.min())
+
+    base_n = c.groupby(keys, dropna=False, sort=False)["threads"].transform(base_threads)
+    time_col = "derived.time_s"
+    # The baseline time of each point, spread over its rows (NaN if it was not run at
+    # the baseline thread count: `first` skips the NaNs of the rows that are not it).
+    is_base = c["threads"] == base_n
+    t0 = (c[time_col].where(is_base)
+          .groupby([c[k] for k in keys], dropna=False, sort=False).transform("first"))
+
+    c["speedup"] = t0 / c[time_col]
+    c["efficiency"] = c["speedup"] / (c["threads"] / base_n)
+    return c.sort_values(keys + ["threads"], kind="stable").reset_index(drop=True)

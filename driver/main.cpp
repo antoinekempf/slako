@@ -6,14 +6,27 @@
 //   slako_engine validate experiments/v0_spmv.yaml   check the file
 //   slako_engine expand   experiments/v0_spmv.yaml   print the sweep, allocate nothing
 //   slako_engine run      experiments/v0_spmv.yaml   measure, write the JSONL
+//   slako_engine run      experiments/v0_spmv.yaml --threads 1,2,4,8
+//                                                    the same, once per thread count
 //
 // `expand` exists so a sweep can be inspected before it is queued on a shared
 // machine: it prints exactly the points that will run, in order.
 
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <thread>
+#include <type_traits>
 #include <vector>
+
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
+extern char** environ;
 
 #include <Kokkos_Core.hpp>
 
@@ -23,17 +36,184 @@
 #include <slako/engine/ExperimentSpec.hpp>
 #include <slako/engine/Reporter.hpp>
 #include <slako/engine/Runner.hpp>
+#include <slako/engine/ThreadSweep.hpp>
 
 namespace {
 int usage() {
-  std::cerr << "usage: slako_engine <env|validate|expand|run> [experiment.yaml]\n";
+  std::cerr << "usage: slako_engine <env|validate|expand|run> [experiment.yaml]\n"
+               "       slako_engine run experiment.yaml --threads 1,2,4,8 "
+               "[--thread-rounds N]\n";
   return 2;
+}
+
+// What follows the command and the experiment file.
+struct Options {
+  std::string cmd;
+  std::string yaml;
+  std::string threads;    // --threads, "" when absent
+  int thread_rounds = 1;  // --thread-rounds
+  int round_offset = 0;   // --round-offset: set by the driver on its own children
+  bool thread_rounds_given = false;
+};
+
+// Our options are taken out before Kokkos sees argv, and the rest (--kokkos-*) is left
+// for it. Returns false, after saying why, on anything we do not understand.
+bool parse_options(int argc, char** argv, Options& o) {
+  if (argc < 2) return false;
+  o.cmd = argv[1];
+  int i = 2;
+  if (i < argc && std::string(argv[i]).rfind("--", 0) != 0) o.yaml = argv[i++];
+  for (; i < argc; ++i) {
+    const std::string a = argv[i];
+    auto value = [&](const char* flag) -> const char* {
+      if (i + 1 >= argc) {
+        std::cerr << "slako: " << flag << " needs a value\n";
+        return nullptr;
+      }
+      return argv[++i];
+    };
+    if (a == "--threads") {
+      const char* v = value("--threads");
+      if (!v) return false;
+      o.threads = v;
+    } else if (a == "--thread-rounds") {
+      const char* v = value("--thread-rounds");
+      if (!v) return false;
+      o.thread_rounds = std::atoi(v);
+      o.thread_rounds_given = true;
+    } else if (a == "--round-offset") {
+      const char* v = value("--round-offset");
+      if (!v) return false;
+      o.round_offset = std::atoi(v);
+    } else if (a.rfind("--kokkos", 0) == 0) {
+      // Kokkos' own flags: not ours.
+    } else {
+      std::cerr << "slako: unknown option " << a << "\n";
+      return false;
+    }
+  }
+  if ((!o.threads.empty() || o.thread_rounds_given) && o.cmd != "run") {
+    std::cerr << "slako: --threads and --thread-rounds only apply to `run`\n";
+    return false;
+  }
+  if (o.thread_rounds_given && o.threads.empty()) {
+    std::cerr << "slako: --thread-rounds needs --threads\n";
+    return false;
+  }
+  return true;
+}
+
+// The path of this executable, to relaunch it.
+std::string self_path(const char* argv0) {
+#ifdef __APPLE__
+  char buf[4096];
+  uint32_t size = sizeof(buf);
+  if (_NSGetExecutablePath(buf, &size) == 0)
+    return std::filesystem::weakly_canonical(buf).string();
+#elif defined(__linux__)
+  std::error_code ec;
+  const auto p = std::filesystem::read_symlink("/proc/self/exe", ec);
+  if (!ec) return p.string();
+#endif
+  return std::filesystem::absolute(argv0).string();
+}
+
+// Runs the experiment once per thread count, each in a process of its own (Kokkos
+// takes its thread count at start-up), all appending to the same result file. Done
+// before Kokkos starts in this process: the parent measures nothing.
+int run_thread_sweep(const char* argv0, const Options& o) {
+  if (o.yaml.empty()) return usage();
+  const auto counts = slako::parse_thread_list(o.threads);
+
+  // The experiment is read here only to refuse a bad one before launching anything,
+  // and to know how many rounds a pass holds (the children number theirs after it).
+  const auto spec = slako::ExperimentSpec::from_file(o.yaml);
+  spec.validate();
+  slako::check_registered(spec);
+
+  if constexpr (std::is_same_v<Kokkos::DefaultExecutionSpace, Kokkos::Serial>) {
+    if (counts.size() != 1 || counts[0] != 1) {
+      std::cerr
+          << "slako: this build runs the Serial execution space, which has one "
+             "thread: --threads can only be 1 (build Kokkos with OpenMP for more)\n";
+      return 1;
+    }
+  }
+  const unsigned hw = std::thread::hardware_concurrency();
+  for (int n : counts)
+    if (hw && static_cast<unsigned>(n) > hw)
+      std::cerr
+          << "[slako] warning: " << n << " threads on a machine with " << hw
+          << " hardware threads: the run is oversubscribed and its timings say little\n";
+
+  const std::string exe = self_path(argv0);
+  const auto passes = slako::thread_passes(counts, o.thread_rounds);
+  int failures = 0;
+  for (std::size_t p = 0; p < passes.size(); ++p) {
+    for (int n : passes[p]) {
+      std::cerr << "[slako] threads=" << n << " (pass " << (p + 1) << "/" << passes.size()
+                << ")\n";
+
+      // The environment of the child: ours, with the thread count and, unless the
+      // user chose, the placement Kokkos recommends.
+      const auto overrides = slako::thread_env(n, [](const std::string& k) {
+        const char* v = std::getenv(k.c_str());
+        return std::string(v ? v : "");
+      });
+      std::vector<std::string> env;
+      for (char** e = environ; e && *e; ++e) {
+        const std::string kv = *e;
+        bool replaced = false;
+        for (const auto& ov : overrides)
+          if (kv.rfind(ov.first + "=", 0) == 0) replaced = true;
+        if (!replaced) env.push_back(kv);
+      }
+      for (const auto& ov : overrides) env.push_back(ov.first + "=" + ov.second);
+      std::vector<char*> envp;
+      for (auto& s : env) envp.push_back(s.data());
+      envp.push_back(nullptr);
+
+      const std::string offset =
+          std::to_string(static_cast<int>(p) * spec.measure.rounds);
+      std::vector<std::string> args = {exe, "run", o.yaml, "--round-offset", offset};
+      std::vector<char*> argvp;
+      for (auto& s : args) argvp.push_back(s.data());
+      argvp.push_back(nullptr);
+
+      pid_t pid = 0;
+      if (posix_spawn(&pid, exe.c_str(), nullptr, nullptr, argvp.data(), envp.data()) !=
+          0) {
+        std::cerr << "slako: could not launch " << exe << "\n";
+        return 1;
+      }
+      int status = 0;
+      waitpid(pid, &status, 0);
+      if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        std::cerr << "slako: the run with " << n
+                  << " threads failed; going on with the others\n";
+        ++failures;
+      }
+    }
+  }
+  return failures ? 1 : 0;
 }
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc < 2) return usage();
-  const std::string cmd = argv[1];
+  Options opts;
+  if (!parse_options(argc, argv, opts)) return usage();
+  const std::string cmd = opts.cmd;
+
+  // Several thread counts: the parent only launches processes, before Kokkos starts.
+  if (!opts.threads.empty()) {
+    try {
+      return run_thread_sweep(argv[0], opts);
+    } catch (const std::exception& e) {
+      const std::string msg = e.what();
+      std::cerr << (msg.rfind("slako:", 0) == 0 ? "" : "slako: error: ") << msg << '\n';
+      return 1;
+    }
+  }
 
   Kokkos::ScopeGuard guard(argc, argv);
   int rc = 2;
@@ -51,10 +231,10 @@ int main(int argc, char** argv) {
         std::cout << kv.first << ": " << kv.second << '\n';
       std::cout << "clock_probe_giter_s: " << now.clock_probe_giter_s << '\n';
       rc = 0;
-    } else if (argc < 3) {
+    } else if (opts.yaml.empty()) {
       rc = usage();
     } else {
-      const auto spec = slako::ExperimentSpec::from_file(argv[2]);
+      const auto spec = slako::ExperimentSpec::from_file(opts.yaml);
       spec.validate();
       slako::check_registered(spec);
       const auto sweep = slako::expand(spec);
@@ -94,6 +274,7 @@ int main(int argc, char** argv) {
             }
           }
         });
+        runner.round_offset = opts.round_offset;
         runner.run(sweep);
         jsonl->finish();
         console->finish();

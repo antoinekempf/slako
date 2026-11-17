@@ -30,6 +30,7 @@ df = df.sort_values("provenance.timestamp_utc").drop_duplicates(
   "run_id": "f699ccae259a2aaa",
   "matrix_id": "gen_q3_16",
   "kernel": "spmv",
+  "round": 0, "timestamp_utc": "2026-11-16T20:39:58Z", "sweep_elapsed_s": 412.7,
   "config": {"format": "csr", "block_size": "1", "reorder": "natural", ...},
   "matrix_stats": {"rows": 262144, "nnz": 111149056, "profile_bandwidth": 16447, ...},
   "notes": {"fill_ratio": "1.000000", "conversion_time_s": "0.45", ...},
@@ -49,6 +50,7 @@ df = df.sort_values("provenance.timestamp_utc").drop_duplicates(
 | field | meaning |
 |---|---|
 | `run_id` | 16 hex digits, FNV-1a of `experiment`, `matrix_id`, `kernel` and the sorted `config`. Deterministic across machines, so two sites can join their files on it. It does **not** cover the matrix parameters or the machine: change a matrix's `params`, give it a new `id`; separate machines by `provenance` |
+| `round`, `timestamp_utc`, `sweep_elapsed_s` | which pass over the sweep the record belongs to (0-based, see `measure.rounds`), when it was written (UTC) and how many seconds into the sweep. A point has one record per round |
 | `config` | the sweep point. Values are strings, as in the YAML |
 | `matrix_stats` | rows, nnz, nnz per row (mean/min/max), `profile_bandwidth` (max `|i-j|` over the nonzeros, **before** any reordering), `working_set_bytes` (bytes touched by one CSR sweep) |
 | `notes` | what the kernel reports about itself: see below |
@@ -68,11 +70,11 @@ df = df.sort_values("provenance.timestamp_utc").drop_duplicates(
 | `fill_ratio` | `spmv`, `spmv_sell` | stored values / useful nonzeros. 1.0 for CSR; above 1 for a BSR block size that pads blocks with structural zeros, and for SELL padding |
 | `stored_values` | `spmv`, `spmv_sell` | values actually stored, padding included |
 | `sell_c`, `sell_sigma`, `sell_slices` | `spmv_sell` | slice height, sorting window and number of slices of the SELL operator |
-| `num_vectors`, `vector_layout` | `spmv` | right-hand sides the point ran with and the layout of X and Y (the layout is meaningless for one vector) |
+| `num_vectors`, `vector_layout` | `spmv`, `spmv_simd`, `spmv_sell` | right-hand sides the point ran with and the layout of X and Y (the layout is meaningless for one vector) |
 | `arith`, `index_type` | `spmv`, `spmv_simd` | the value and index widths the point actually ran with, as opposed to the ones the config asked for |
 | `seed` | all kernels | seed of the random input vector, fixed so runs are comparable |
-| `simd_width` | `spmv_simd` | lanes of the SIMD type this build chose. **1 means the kernel ran scalar**: Kokkos was built without an architecture flag, and a comparison against `spmv` is not a SIMD comparison |
-| `simd_gather` | `spmv_simd` | `native` when `x` is fetched with Kokkos' gather (fp64), `emulated` when it is loaded lane by lane (fp32: Kokkos 5.2.2 has no usable fp32 gather on AVX2). Not the same kernel: keep it in mind when comparing fp32 and fp64 timings of `spmv_simd` |
+| `simd_width` | `spmv_simd`, `spmv_sell_simd` | lanes of the SIMD type this build chose. **1 means the kernel ran scalar**: Kokkos was built without an architecture flag, and a comparison against `spmv` is not a SIMD comparison |
+| `simd_gather` | `spmv_simd`, `spmv_sell_simd` | `native` when `x` is fetched with Kokkos' gather (fp64), `emulated` when it is loaded lane by lane (fp32: Kokkos 5.2.2 has no usable fp32 gather on AVX2). Not the same kernel: keep it in mind when comparing fp32 and fp64 timings of `spmv_simd` |
 | `reorder_time_s` | when `reorder` is not `natural` | time to compute and apply the ordering |
 | `reorder_seed` | when `reorder` is `random` | seed of the random permutation |
 | `profile_bandwidth_reordered` | when `reorder` is not `natural` | profile bandwidth after reordering, to compare with `matrix_stats.profile_bandwidth` |
@@ -190,6 +192,11 @@ Columns are the record's nested keys joined with `.` (`derived.gflops`,
 `speedup` matches each row to its baseline by `matrix_id`; pass `by=[...]` to
 hold more axes fixed, or `value_col=` to compare something other than GFLOP/s.
 
+A file from `rounds` > 1 has several records with the same `run_id`, one per round.
+`slako.aggregate.collapse_rounds` reduces them to one row per point (median of the
+timings), and keeps the spread across rounds, which is what tells you whether the
+machine was steady.
+
 To compare machines or builds, concatenate their files and group by
 `provenance.*`; `run_id` is what lines the same point up across them.
 
@@ -204,6 +211,8 @@ To compare machines or builds, concatenate their files and group by
    governor keeps it fixed.
 3. `working_set_bytes` is well above `llc_bytes`, if you mean to say something
    about memory bandwidth.
-4. For `spmv_simd`, `simd_width` is greater than 1.
+4. For `spmv_simd` and `spmv_sell_simd`, `simd_width` is greater than 1: with 1 they
+   are scalar loops, and a comparison against the other kernels is not a SIMD
+   comparison. Kokkos has to be built for the machine (`-DKokkos_ARCH_NATIVE=ON`).
 5. The Kokkos you measured against was built for this machine (see the README),
    and the record's `kokkos_version` is the one you name.

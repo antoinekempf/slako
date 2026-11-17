@@ -138,6 +138,69 @@ typename OperatorT<S, I>::sell_t build_sell(const MatrixBundle::host_crs_t& A, i
   return out;
 }
 
+// ELLPACK from the host CSR (after any reordering), in KokkosKernels' SellMatrix
+// with a single slice. `width` receives the longest row.
+template <class S, class I>
+typename OperatorT<S, I>::ell_t build_ell(const MatrixBundle::host_crs_t& A,
+                                          std::int64_t nnz, I& width) {
+  using ell_t = typename OperatorT<S, I>::ell_t;
+  const std::int64_t n = A.numRows();
+  const auto row_map = A.graph.row_map;
+  const auto cols = A.graph.entries;
+  const auto vals = A.values;
+
+  std::int64_t w = 0;
+  for (std::int64_t i = 0; i < n; ++i)
+    w = std::max<std::int64_t>(w, row_map(i + 1) - row_map(i));
+  const std::int64_t total = n * w;
+  if (total > static_cast<std::int64_t>(std::numeric_limits<I>::max()))
+    throw std::runtime_error("slako: ELLPACK storage (" + std::to_string(total) +
+                             " entries with padding) does not fit the index type; use "
+                             "index_type int64");
+  width = static_cast<I>(w);
+
+  typename ell_t::offsets_type offsets(
+      Kokkos::view_alloc(std::string("slako::ell_offsets"), Kokkos::WithoutInitializing),
+      2);
+  typename ell_t::entries_type entries(
+      Kokkos::view_alloc(std::string("slako::ell_entries"), Kokkos::WithoutInitializing),
+      total);
+  typename ell_t::values_type values(
+      Kokkos::view_alloc(std::string("slako::ell_values"), Kokkos::WithoutInitializing),
+      total);
+
+  // Built on the host, then copied: -1 and 0 pad every row up to the width.
+  Kokkos::View<I*, Kokkos::HostSpace> h_off(
+      Kokkos::view_alloc(std::string("slako::ell_off_h"), Kokkos::WithoutInitializing),
+      2);
+  Kokkos::View<I*, Kokkos::HostSpace> h_ent(
+      Kokkos::view_alloc(std::string("slako::ell_ent_h"), Kokkos::WithoutInitializing),
+      total);
+  Kokkos::View<S*, Kokkos::HostSpace> h_val(
+      Kokkos::view_alloc(std::string("slako::ell_val_h"), Kokkos::WithoutInitializing),
+      total);
+  h_off(0) = 0;
+  h_off(1) = static_cast<I>(total);
+  for (std::int64_t i = 0; i < n; ++i) {
+    const std::int64_t len = row_map(i + 1) - row_map(i);
+    for (std::int64_t j = 0; j < w; ++j) {
+      const std::int64_t idx = i + j * n;
+      if (j < len) {
+        h_ent(idx) = static_cast<I>(cols(row_map(i) + j));
+        h_val(idx) = static_cast<S>(vals(row_map(i) + j));
+      } else {
+        h_ent(idx) = static_cast<I>(-1);
+        h_val(idx) = S{0};
+      }
+    }
+  }
+  Kokkos::deep_copy(offsets, h_off);
+  Kokkos::deep_copy(entries, h_ent);
+  Kokkos::deep_copy(values, h_val);
+  return ell_t(static_cast<I>(n), static_cast<I>(A.numCols()), static_cast<I>(nnz),
+               static_cast<I>(total), static_cast<I>(n), offsets, entries, values);
+}
+
 }  // namespace
 
 template <class S, class I>
@@ -147,6 +210,8 @@ I OperatorT<S, I>::num_rows() const {
       return csr_.numRows();
     case Format::Bsr:
       return bsr_.numRows() * block_size_;
+    case Format::Ell:
+      return ell_.num_rows;
     default:
       return sell_.num_rows;
   }
@@ -159,6 +224,8 @@ I OperatorT<S, I>::num_cols() const {
       return csr_.numCols();
     case Format::Bsr:
       return bsr_.numCols() * block_size_;
+    case Format::Ell:
+      return ell_.num_cols;
     default:
       return static_cast<I>(num_cols_);
   }
@@ -170,7 +237,7 @@ OperatorT<S, I> OperatorT<S, I>::build(const MatrixBundle& m, Format f, int bloc
                                        SellParams sell) {
   // Validated up front, before any heavy work, so the message names the
   // offending configuration rather than a failure deep inside KokkosKernels.
-  if ((f == Format::Csr || f == Format::Sell) && block_size != 1)
+  if ((f == Format::Csr || f == Format::Sell || f == Format::Ell) && block_size != 1)
     throw std::runtime_error("slako: " + to_string(f) + " requires block_size=1 (got " +
                              std::to_string(block_size) + ")");
   if (f == Format::Sell) {
@@ -231,6 +298,15 @@ OperatorT<S, I> OperatorT<S, I>::build(const MatrixBundle& m, Format f, int bloc
     Kokkos::deep_copy(op.new_of_old_, perm);
     Kokkos::fence();
     op.reorder_time_s_ = reorder_timer.seconds();
+  }
+
+  if (f == Format::Ell) {
+    op.ell_ = build_ell<S, I>(*src, m.nnz, op.ell_width_);
+    op.stored_values_ = static_cast<double>(op.ell_.sell_nnz);
+    op.fill_ratio_ = m.nnz ? op.stored_values_ / static_cast<double>(m.nnz) : 1.0;
+    Kokkos::fence();
+    op.conversion_time_s_ = timer.seconds();
+    return op;
   }
 
   if (f == Format::Sell) {
@@ -325,7 +401,13 @@ Cost OperatorT<S, I>::spmv_cost(const MatrixBundle& m, int num_vectors) const {
   // credited for arithmetic on zeros.
   c.flops = 2.0 * nnz_useful * nv;
 
-  if (format_ == Format::Sell) {
+  if (format_ == Format::Ell) {
+    // One slice: every stored entry is read, padding included, plus the two
+    // offsets, and x either once or once per stored entry.
+    c.bytes_min = stored_values_ * (sv + si) + 2 * so + nv * (rows * sv + cols * sv);
+    c.bytes_max =
+        stored_values_ * (sv + si) + 2 * so + nv * (stored_values_ * sv + rows * sv);
+  } else if (format_ == Format::Sell) {
     // Padding is real traffic: every stored entry is read, zeros included. The
     // slice offsets are per slice, and the row permutation (only when sigma
     // sorts) is read once per row to place y.

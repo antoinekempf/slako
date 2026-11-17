@@ -92,6 +92,9 @@ nlohmann::json to_json(const RunRecord& r, const std::string& statistic) {
   j["kernel"] = r.kernel;
   j["config"] = r.config;
   j["matrix_stats"] = r.matrix_stats;
+  j["round"] = r.round;
+  j["timestamp_utc"] = r.timestamp_utc;
+  j["sweep_elapsed_s"] = r.sweep_elapsed_s;
   j["notes"] = r.notes;
   j["environment"] = r.environment;
   j["ok"] = r.ok;

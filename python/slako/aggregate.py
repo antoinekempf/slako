@@ -15,7 +15,7 @@ from typing import Mapping, Sequence
 
 import pandas as pd
 
-__all__ = ["load", "speedup", "flag_unsteady"]
+__all__ = ["load", "speedup", "collapse_rounds", "flag_unsteady"]
 
 
 def load(path: str) -> pd.DataFrame:
@@ -159,3 +159,61 @@ def speedup(
     out = df.merge(ref, on=by, how="left")
     out["speedup"] = out[value_col] / out["_baseline"]
     return out.drop(columns="_baseline")
+
+
+# What identifies the same point measured on the same machine across rounds (and
+# across the runs of a file that concatenates several machines).
+_POINT_KEYS = [
+    "run_id",
+    "provenance.cpu_model",
+    "provenance.exec_space",
+    "provenance.concurrency",
+]
+
+
+def collapse_rounds(df: pd.DataFrame, how: str = "median") -> pd.DataFrame:
+    """One row per point from a file whose sweep was run in several rounds.
+
+    ``measure.rounds`` > 1 gives a point one record per round (``round`` tells them
+    apart). This reduces them to a single row: the timings (``derived.time_s``) are
+    combined across rounds with ``how`` -- ``"median"`` (the default) or
+    ``"min"`` -- and the rates that follow from them (``derived.gflops``,
+    ``derived.gbps_min``, ``derived.gbps_max``) accordingly (median, or the best
+    rate for ``"min"``). Every other column is taken from the point's first round.
+
+    Two columns are added: ``rounds``, the number of records combined, and
+    ``time_spread_pct``, the spread of the point's time across rounds,
+    ``(max - min) / median`` in percent. That spread is the useful part: a point
+    measured on a machine that moved between rounds is a point whose figure
+    depends on when it ran, and it shows here.
+
+    Points are told apart by ``run_id`` and the machine identity in ``provenance``
+    (CPU model, execution space, concurrency), so a file concatenated from several
+    machines is reduced per machine.
+    """
+    if how not in ("median", "min"):
+        raise ValueError("slako: collapse_rounds `how` must be 'median' or 'min'")
+    keys = [k for k in _POINT_KEYS if k in df.columns]
+    if "run_id" not in keys:
+        raise ValueError("slako: collapse_rounds needs a `run_id` column")
+
+    order_cols = [c for c in ("round", "timestamp_utc") if c in df.columns]
+    ordered = df.sort_values(order_cols, kind="stable") if order_cols else df
+    groups = ordered.groupby(keys, sort=False, dropna=False)
+
+    out = groups.first().reset_index()
+    time_col = "derived.time_s"
+    rate_cols = [c for c in ("derived.gflops", "derived.gbps_min", "derived.gbps_max")
+                 if c in df.columns]
+
+    t = groups[time_col]
+    out[time_col] = (t.median() if how == "median" else t.min()).values
+    for c in rate_cols:
+        r = groups[c]
+        out[c] = (r.median() if how == "median" else r.max()).values
+
+    out["rounds"] = groups.size().values
+    med = t.median().values
+    spread = (t.max().values - t.min().values) / med * 100.0
+    out["time_spread_pct"] = spread
+    return out

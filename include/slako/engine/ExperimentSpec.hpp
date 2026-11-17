@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: CeCILL-B
 #pragma once
+#include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
@@ -24,9 +25,12 @@ struct ExperimentSpec {
     std::map<std::string, std::string> params;
   };
 
+  // Every key maps to the values it accepts: a scalar in the YAML is the one
+  // value, a list is "any of these". `when` applies when every key's value is one
+  // of its list; `require` holds when every key's value is one of its list.
   struct Constraint {
-    std::map<std::string, std::string> when;
-    std::map<std::string, std::string> require;
+    std::map<std::string, std::vector<std::string>> when;
+    std::map<std::string, std::vector<std::string>> require;
   };
 
   struct Measure {
@@ -40,6 +44,19 @@ struct ExperimentSpec {
     // unexplained direction. See docs/ARCHITECTURE.md before flipping this
     // to true in an experiment YAML.
     bool flush_cache = false;
+    // The order the points of a matrix run in. `sequential` is the order of the
+    // axes in the file: the last axis varies fastest, so anything that drifts
+    // with time (thermal throttling, a battery draining, a neighbour starting a
+    // job) lines up with the last axis and looks like an effect of it.
+    // `shuffled` (the default) runs them in a seeded random order instead, which
+    // spreads such a drift over the points. Matrices stay grouped.
+    std::string order = "shuffled";
+    std::uint64_t order_seed = 20260825;
+    // How many times the whole sweep is run, each time in its own order. Every
+    // record carries its round, and a point has one record per round: the
+    // spread across rounds is what the machine's drift looks like, and a median
+    // across rounds is a number that does not depend on when the point ran.
+    int rounds = 1;
   };
 
   struct VerifySpec {

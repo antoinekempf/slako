@@ -14,7 +14,7 @@ int main() {
   spec.matrices = {{"m1", "matrix_market", {}, {}}};
   spec.kernels = {{"spmv", {}}};
   spec.axes = {{"format", {"csr", "bsr"}}, {"block_size", {"1", "4"}}};
-  spec.constraints = {{{{"format", "csr"}}, {{"block_size", "1"}}}};
+  spec.constraints = {{{{"format", {"csr"}}}, {{"block_size", {"1"}}}}};
   spec.verify.reference = {{"format", "csr"}, {"block_size", "1"}};
 
   const auto sweep = slako::expand(spec);
@@ -171,6 +171,49 @@ kernels: [{name: spmv, parms: {a: b}}]
       threw_source = std::string(e.what()).find("dg_structured") != std::string::npos;
     }
     assert(threw_source);
+  }
+
+  // A constraint value may be a list: "any of these", on either side. Scalars keep
+  // their meaning.
+  {
+    // 3 kernels x 3 formats; a kernel runs the formats it knows.
+    const auto sweep_of = [](const std::string& constraints) {
+      const auto s = slako::ExperimentSpec::from_string(R"(
+schema: slako/experiment/v1
+name: any
+matrices: [{id: m, source: matrix_market, params: {path: a.mtx}}]
+kernels: [a, b, c]
+axes: {format: [csr, bsr, sell]}
+constraints: )" + constraints + R"(
+verify: {enabled: false}
+)");
+      std::vector<std::string> out;
+      for (const auto& rs : slako::expand(s))
+        out.push_back(rs.kernel + ":" + rs.config.at("format"));
+      return out;
+    };
+    using V = std::vector<std::string>;
+    // a scalar require, as before
+    assert((sweep_of("[{when: {kernel: a}, require: {format: csr}}]") ==
+            V{"a:csr", "b:csr", "b:bsr", "b:sell", "c:csr", "c:bsr", "c:sell"}));
+    // a list on require: a is allowed csr or bsr
+    assert((sweep_of("[{when: {kernel: a}, require: {format: [csr, bsr]}}]") ==
+            V{"a:csr", "a:bsr", "b:csr", "b:bsr", "b:sell", "c:csr", "c:bsr", "c:sell"}));
+    // a list on when: the constraint applies to b and to c
+    assert((sweep_of("[{when: {kernel: [b, c]}, require: {format: sell}}]") ==
+            V{"a:csr", "a:bsr", "a:sell", "b:sell", "c:sell"}));
+    // the use that motivated it: sell only on the kernels that can run it
+    assert((sweep_of("[{when: {format: sell}, require: {kernel: [b, c]}},"
+                     " {when: {kernel: [b, c]}, require: {format: sell}}]") ==
+            V{"a:csr", "a:bsr", "b:sell", "c:sell"}));
+    // an empty list is a typo
+    bool empty_list = false;
+    try {
+      sweep_of("[{when: {kernel: a}, require: {format: []}}]");
+    } catch (...) {
+      empty_list = true;
+    }
+    assert(empty_list);
   }
 
   std::cout << "expander: ok\n";

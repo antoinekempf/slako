@@ -51,6 +51,15 @@ multi-slice SELL SpMV to wrap, and `format=sell` is built by SLAKO
 (`OperatorT::sell_t`) and run by its own `spmv_sell` kernel. `spmv` refuses
 `sell` explicitly rather than treat it as BSR.
 
+What KokkosKernels does have is the one-slice limit, plain ELLPACK, and SLAKO
+exposes it as `format: ell` on `spmv` (through `KokkosSparse::Experimental::spmv`,
+which takes no handle and no algorithm and only rank-1 vectors: the format refuses
+`num_vectors` > 1 and any `spmv_algorithm` but `default` instead of ignoring them).
+It uses KokkosKernels' conventions: column by column, padding with an index of
+-1 and a value of 0. It is the point on the way from CSR to SELL where nothing is
+sorted and the whole matrix is one slice, so on a matrix with uneven rows it shows
+what the slicing and the sorting are for.
+
 Layout: slice `s` holds `C` rows column by column (entry `j` of slice row `r` at
 `slice_offsets(s) + j*C + r`), so for each column the `C` values are contiguous
 and the matching `x` entries are a gather. A slice is padded to its longest
@@ -67,24 +76,46 @@ padded BSR block is. The row permutation is counted only when `sigma` > 1.
 `spmv_sell` takes one vector and `block_size` 1, and composes with the
 symmetric `reorder` axis (SELL is built from the reordered matrix).
 
+`spmv_sell_simd` is the same loop with explicit `Kokkos::simd`: a slice is
+`C / width` SIMD accumulators; per column of the slice each group is one load of
+contiguous values and one gather of `x`, as in `spmv_simd`, and the row sums are
+placed through the permutation (with `sigma` > 1) at the end. It needs `C` to be a
+multiple of the SIMD width and takes one vector. It shares the SIMD helpers
+(`kernels/SimdUtil.hpp`) with `spmv_simd`, including the emulated gather for fp32.
+Its `simd_width` record says what the build actually gave: **1 on a Kokkos built
+without an architecture flag**, which is what the default installs here are, and
+then it is a scalar loop under another name.
+
 `C` is limited to 64 (a fixed array of partial sums per slice). Only host
 execution spaces have been run, though the kernel uses plain Kokkos.
 
-## SpMM is a path of `spmv`, not a kernel
+## SpMM is a path of each kernel, not a kernel
 
-`num_vectors` > 1 makes `spmv` hand KokkosKernels rank-2 views. A single vector
-keeps the rank-1 path it always had, so results recorded before the axis existed
+`num_vectors` > 1 makes `spmv` hand KokkosKernels rank-2 views, and `spmv_simd`
+and `spmv_sell` run their own multi-vector loops. A single vector keeps the
+rank-1 path every kernel always had, so results recorded before the axis existed
 stay comparable. The layout of the views is a runtime choice (`vector_layout`)
-over a compile-time view type, hence the small `SpmvMultiVector` interface with
-one implementation per layout.
+over a compile-time view type, hence the small `MultiVectorPath` interface with
+one implementation per layout, and `MultiVectorBuffers`, which owns X and Y (and
+their permuted copies), draws column `j` from `seed + j` and does the column
+checks for all three.
+
+The two hand-rolled kernels make **one pass** over the matrix, like KokkosKernels'
+CSR SpMM, so the cost model's "matrix once" holds for them. That is what bounds
+them: `spmv_sell` keeps one partial sum per (row of a slice, vector), hence
+`sell_c * num_vectors <= 1024`; `spmv_simd` keeps one SIMD accumulator per vector,
+hence at most 16, and its gather indexes X as one flat array (`col * num_vectors`
+row-major, `col + q * ncols` column-major), so that product has to fit the index
+type. A bound is refused at `setup()`, not overrun.
 
 Two conventions to keep in mind when reading SpMM numbers. First, the cost
 model counts the matrix once and x and y `num_vectors` times (`flops` scale with
 the count), so `GFLOP/s` is useful work per second and `GB/s` stays comparable
 with the single-vector figures. Second, verification: the reference has one
 column, so column 0 of Y is compared with it and the other columns are checked
-inside the kernel, untimed, against a single-vector SpMV of the same operator
-(on the operator's own numbering, so a reordered point is covered too).
+inside the kernel, untimed, against that kernel's own single-vector path on the
+same operator (on the operator's own numbering, so a reordered point is covered
+too).
 
 Mixed precision is the next thing that does not fit a single scalar type. When
 it arrives, the extension point is an *arithmetic policy* (`storage_t` /

@@ -25,6 +25,14 @@ struct RunRecord {
   std::string matrix_id;
   std::string kernel;
 
+  // Which pass over the sweep this record belongs to (0-based; see
+  // measure.rounds), and when it was taken: wall clock (UTC) and seconds since
+  // the sweep started. Together they put a record on the timeline of the run, so
+  // a drift in the machine can be read against it.
+  int round = 0;
+  std::string timestamp_utc;
+  double sweep_elapsed_s = 0.0;
+
   std::map<std::string, std::string> config;   // format, block_size, algo
   std::map<std::string, double> matrix_stats;  // rows, nnz, fill_ratio
   std::map<std::string, std::string> notes;    // metadata

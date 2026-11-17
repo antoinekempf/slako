@@ -31,6 +31,16 @@ std::unique_ptr<slako::Kernel> run_point(const char* name, const slako::RunConte
   return k;
 }
 
+bool throws(const char* kernel, const slako::RunContext& ctx) {
+  auto k = slako::KernelRegistry::instance().create(kernel);
+  try {
+    k->setup(ctx);
+  } catch (...) {
+    return true;
+  }
+  return false;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -61,15 +71,24 @@ int main(int argc, char** argv) {
     const auto ref_y = ref->result();
     const auto ref_cost = ref->cost();
 
+    // The three kernels that do SpMM, each on the formats it knows.
+    struct Shape {
+      const char* kernel;
+      Format format;
+      int bs;
+      int sell_c;
+      int sell_sigma;
+    };
+    const Shape shapes[] = {
+        {"spmv", Format::Csr, 1, 8, 1},       {"spmv", Format::Bsr, 4, 8, 1},
+        {"spmv", Format::Bsr, 2, 8, 1},       {"spmv_simd", Format::Csr, 1, 8, 1},
+        {"spmv_sell", Format::Sell, 1, 4, 1}, {"spmv_sell", Format::Sell, 1, 8, 16},
+    };
+
     for (const int nv : {1, 2, 3, 5}) {
       for (const auto layout : {VectorLayout::Left, VectorLayout::Right}) {
         for (const auto reorder : {Reorder::Natural, Reorder::Rcm}) {
-          struct Shape {
-            Format format;
-            int bs;
-          };
-          for (const Shape s :
-               {Shape{Format::Csr, 1}, Shape{Format::Bsr, 4}, Shape{Format::Bsr, 2}}) {
+          for (const Shape& s : shapes) {
             for (const auto arith : {Arith::Fp64, Arith::Fp32}) {
               slako::RunContext ctx = base;
               ctx.num_vectors = nv;
@@ -77,14 +96,16 @@ int main(int argc, char** argv) {
               ctx.reorder = reorder;
               ctx.format = s.format;
               ctx.block_size = s.bs;
+              ctx.sell_c = s.sell_c;
+              ctx.sell_sigma = s.sell_sigma;
               ctx.arith = arith;
               ctx.index_type =
                   nv % 2 ? IndexType::Int32 : IndexType::Int64;  // both, over the sweep
 
-              // result() also checks every other column against a
-              // single-vector SpMV and throws on a mismatch: reaching the
-              // comparison means the columns are right.
-              const auto k = run_point("spmv", ctx);
+              // result() also checks every other column against the same
+              // kernel's single-vector path and throws on a mismatch: reaching
+              // the comparison means the columns are right.
+              const auto k = run_point(s.kernel, ctx);
               const auto v = slako::compare(k->result(), ref_y);
               assert(v.performed);
               assert(v.rel_2norm < (arith == Arith::Fp64 ? 1e-12 : 1e-5));
@@ -99,15 +120,18 @@ int main(int argc, char** argv) {
       }
     }
 
-    // Cost model: the matrix is read once, x and y once per vector.
-    for (const auto format : {Format::Csr, Format::Bsr}) {
+    // Cost model: the matrix is read once, x and y once per vector -- for every
+    // kernel, since each really does one pass.
+    for (const Shape& s : shapes) {
       slako::RunContext one = base;
-      one.format = format;
-      one.block_size = format == Format::Csr ? 1 : 4;
-      const auto c1 = run_point("spmv", one)->cost();
+      one.format = s.format;
+      one.block_size = s.bs;
+      one.sell_c = s.sell_c;
+      one.sell_sigma = s.sell_sigma;
+      const auto c1 = run_point(s.kernel, one)->cost();
       slako::RunContext many = one;
       many.num_vectors = 4;
-      const auto c4 = run_point("spmv", many)->cost();
+      const auto c4 = run_point(s.kernel, many)->cost();
       assert(c4.flops == 4 * c1.flops);
       const double sv = 8;
       // bytes_min grows by exactly the vector terms of 3 more vectors.
@@ -118,31 +142,27 @@ int main(int argc, char** argv) {
     }
     assert(ref_cost.flops == 2.0 * m.nnz);
 
-    // spmv_simd does not do SpMM: refused, not mishandled.
+    // Bounds of the hand-rolled kernels, refused clearly rather than overrun.
     {
       slako::RunContext ctx = base;
-      ctx.num_vectors = 2;
-      auto bad = slako::KernelRegistry::instance().create("spmv_simd");
-      bool threw = false;
-      try {
-        bad->setup(ctx);
-      } catch (...) {
-        threw = true;
-      }
-      assert(threw);
+      ctx.num_vectors = slako::kSimdMaxVectors + 1;
+      assert(throws("spmv_simd", ctx));
+      ctx.num_vectors = slako::kSimdMaxVectors;
+      assert(!throws("spmv_simd", ctx));
+
+      slako::RunContext sell = base;
+      sell.format = Format::Sell;
+      sell.sell_c = 64;
+      sell.num_vectors = slako::kSellMaxAccumulators / 64 + 1;  // one too many
+      assert(throws("spmv_sell", sell));
+      sell.num_vectors = slako::kSellMaxAccumulators / 64;  // exactly the bound
+      assert(!throws("spmv_sell", sell));
     }
-    // and so is a non-positive count.
-    {
+    for (const char* kernel : {"spmv", "spmv_simd", "spmv_sell"}) {
       slako::RunContext ctx = base;
       ctx.num_vectors = 0;
-      auto bad = slako::KernelRegistry::instance().create("spmv");
-      bool threw = false;
-      try {
-        bad->setup(ctx);
-      } catch (...) {
-        threw = true;
-      }
-      assert(threw);
+      if (std::string(kernel) == "spmv_sell") ctx.format = Format::Sell;
+      assert(throws(kernel, ctx));
     }
 
     // YAML: both axes parse, validate and reach the context.

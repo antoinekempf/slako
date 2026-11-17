@@ -82,6 +82,10 @@ using KernelRegistry = Registry<Kernel>;
 // Relative 2-norm difference, computed on device with KokkosBlas. No host
 // copy: verification stays cheap enough to run on every point rather than
 // being switched off "for performance".
+//
+// A kernel with no output (empty `got`) yields performed=false. A result whose
+// size differs from the reference's throws: it is a failure to report, not a
+// comparison to skip.
 Verification compare(const result_view_t& got, const result_view_t& reference);
 
 }  // namespace slako

@@ -66,7 +66,7 @@ df = df.sort_values("provenance.timestamp_utc").drop_duplicates(
 | `fill_ratio` | `spmv`, `spmv_sell` | stored values / useful nonzeros. 1.0 for CSR; above 1 for a BSR block size that pads blocks with structural zeros, and for SELL padding |
 | `stored_values` | `spmv`, `spmv_sell` | values actually stored, padding included |
 | `sell_c`, `sell_sigma`, `sell_slices` | `spmv_sell` | slice height, sorting window and number of slices of the SELL operator |
-| `num_vectors`, `vector_layout` | `spmv` | right-hand sides the point ran with and the layout of X and Y (the layout is meaningless for one vector) |
+| `num_vectors`, `vector_layout` | `spmv`, `spmv_simd`, `spmv_sell` | right-hand sides the point ran with and the layout of X and Y (the layout is meaningless for one vector) |
 | `arith`, `index_type` | `spmv`, `spmv_simd` | the value and index widths the point actually ran with, as opposed to the ones the config asked for |
 | `seed` | all kernels | seed of the random input vector, fixed so runs are comparable |
 | `simd_width` | `spmv_simd` | lanes of the SIMD type this build chose. **1 means the kernel ran scalar**: Kokkos was built without an architecture flag, and a comparison against `spmv` is not a SIMD comparison |

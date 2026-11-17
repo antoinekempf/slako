@@ -60,7 +60,10 @@ kernel that does neither. The two
 in-tree kernels are templates on `<Scalar, Index>` behind a
 `TypeDispatchedKernel`; see `kernels/TypeDispatch.hpp`, and use
 `make_random_x` and `to_result` (`kernels/KernelUtil.hpp`) so that `x` and the
-returned result stay fp64-comparable across widths.
+returned result stay fp64-comparable across widths. For several vectors,
+`MultiVectorBuffers` (`kernels/MultiVector.hpp`) owns X and Y, fills column `j`
+from `seed + j`, handles a reordered operator and checks the columns against your
+single-vector path: write the one-pass loop and hand it that path.
 
 The contract that matters:
 

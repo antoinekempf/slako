@@ -21,6 +21,13 @@ enum class Format { Csr, Bsr, Sell };
 // kSellMaxC). sigma: rows are sorted by decreasing length inside windows of
 // sigma consecutive rows before slicing, to cut the padding; 1 means no sorting.
 inline constexpr int kSellMaxC = 64;
+// spmv_simd SpMM keeps one SIMD accumulator per vector, in registers or close to
+// them, so that the matrix is read once: that many vectors at most.
+inline constexpr int kSimdMaxVectors = 16;
+// SELL SpMM keeps one partial sum per (row of the slice, vector) in a local array
+// so that the matrix is read once whatever the vector count: sell_c times
+// num_vectors must fit.
+inline constexpr int kSellMaxAccumulators = 1024;
 struct SellParams {
   int c = 8;
   int sigma = 1;

@@ -33,42 +33,19 @@ KokkosSparse::SPMVAlgorithm to_kk_algo(SpmvAlgo a) {
   }
 }
 
-// Y = A*X for one layout of the multi-vectors. X column j is drawn from
-// seed + j, so it does not depend on num_vectors: column 0 is the vector the
-// single-vector reference used, and the others are the same whatever the sweep.
+// Y = A*X through KokkosKernels, for one layout of the multi-vectors. The X and
+// Y buffers and the column checks are MultiVectorBuffers'.
 template <class S, class I, class Layout>
-class SpmvMultiVectorImpl final : public SpmvMultiVector {
+class SpmvMultiVectorImpl final : public MultiVectorPath {
  public:
   using exec_space = Kokkos::DefaultExecutionSpace;
   using op_t = OperatorT<S, I>;
   using vec_t = typename op_t::vec_t;
-  using mv_t = Kokkos::View<S**, Layout, exec_space>;
+  using buffers_t = MultiVectorBuffers<S, I, Layout>;
+  using mv_t = typename buffers_t::mv_t;
 
   SpmvMultiVectorImpl(const op_t& op, const RunContext& ctx)
-      : op_(op),
-        ctx_(ctx),
-        nv_(ctx.num_vectors),
-        permuted_(op.reorder() != Reorder::Natural) {
-    const std::size_t nr = op.num_rows(), nc = op.num_cols();
-    x_ = mv_t(Kokkos::view_alloc("slako::X", Kokkos::WithoutInitializing), nc, nv_);
-    y_ = mv_t(Kokkos::view_alloc("slako::Y", Kokkos::WithoutInitializing), nr, nv_);
-    for (int j = 0; j < nv_; ++j) {
-      const vec_t xj = make_random_x<S>("slako::x_col", nc, ctx.seed + j);
-      const mv_t x = x_;
-      Kokkos::parallel_for(
-          "slako::fill_X", Kokkos::RangePolicy<exec_space>(0, nc),
-          KOKKOS_LAMBDA(const std::size_t i) { x(i, j) = xj(i); });
-    }
-    Kokkos::deep_copy(y_, S{0});
-    if (permuted_) {
-      xp_ =
-          mv_t(Kokkos::view_alloc("slako::X_perm", Kokkos::WithoutInitializing), nc, nv_);
-      yp_ =
-          mv_t(Kokkos::view_alloc("slako::Y_perm", Kokkos::WithoutInitializing), nr, nv_);
-      op_.to_permuted(x_, xp_);
-      Kokkos::deep_copy(yp_, S{0});
-    }
-
+      : op_(op), ctx_(ctx), buf_(op, ctx) {
     // Built here, not in run(): handle construction must stay outside the
     // timed region.
     const auto algo = to_kk_algo(ctx.algo);
@@ -76,30 +53,26 @@ class SpmvMultiVectorImpl final : public SpmvMultiVector {
       h_csr_ = std::make_unique<csr_handle_t>(algo);
     else
       h_bsr_ = std::make_unique<bsr_handle_t>(algo);
-    Kokkos::fence();
   }
 
   void run() override {
     // beta = 0, as in the single-vector path.
-    const mv_t& x = permuted_ ? xp_ : x_;
-    const mv_t& y = permuted_ ? yp_ : y_;
     if (ctx_.format == Format::Csr)
-      KokkosSparse::spmv(h_csr_.get(), "N", S{1}, op_.csr(), x, S{0}, y);
+      KokkosSparse::spmv(h_csr_.get(), "N", S{1}, op_.csr(), buf_.x(), S{0}, buf_.y());
     else
-      KokkosSparse::spmv(h_bsr_.get(), "N", S{1}, op_.bsr(), x, S{0}, y);
+      KokkosSparse::spmv(h_bsr_.get(), "N", S{1}, op_.bsr(), buf_.x(), S{0}, buf_.y());
   }
 
   result_view_t result() override {
-    check_columns();
-
-    const mv_t& yi = permuted_ ? yp_ : y_;
-    const std::size_t nr = op_.num_rows();
-    vec_t col0(Kokkos::view_alloc("slako::Y_col0", Kokkos::WithoutInitializing), nr);
-    copy_column(yi, 0, col0);
-    if (!permuted_) return to_result<S>(col0, y64_);
-    vec_t nat(Kokkos::view_alloc("slako::Y_col0_nat", Kokkos::WithoutInitializing), nr);
-    op_.from_permuted(col0, nat);
-    return to_result<S>(nat, y64_);
+    const auto algo = to_kk_algo(ctx_.algo);
+    csr_handle1_t h_csr(algo);
+    bsr_handle1_t h_bsr(algo);
+    return buf_.result([&](const vec_t& x, const vec_t& y) {
+      if (ctx_.format == Format::Csr)
+        KokkosSparse::spmv(&h_csr, "N", S{1}, op_.csr(), x, S{0}, y);
+      else
+        KokkosSparse::spmv(&h_bsr, "N", S{1}, op_.bsr(), x, S{0}, y);
+    });
   }
 
  private:
@@ -112,66 +85,15 @@ class SpmvMultiVectorImpl final : public SpmvMultiVector {
   using bsr_handle1_t =
       KokkosSparse::SPMVHandle<exec_space, typename op_t::bsr_t, vec_t, vec_t>;
 
-  static void copy_column(const mv_t& m, int j, const vec_t& out) {
-    Kokkos::parallel_for(
-        "slako::copy_column", Kokkos::RangePolicy<exec_space>(0, out.extent(0)),
-        KOKKOS_LAMBDA(const std::size_t i) { out(i) = m(i, j); });
-    Kokkos::fence();
-  }
-
-  // Every column of Y against a single-vector SpMV of the same operator on the
-  // same column of X, in the operator's own (possibly permuted) numbering.
-  // Untimed: only runs when the point is verified.
-  void check_columns() {
-    const mv_t& xi = permuted_ ? xp_ : x_;
-    const mv_t& yi = permuted_ ? yp_ : y_;
-    const std::size_t nr = op_.num_rows(), nc = op_.num_cols();
-    const auto algo = to_kk_algo(ctx_.algo);
-    csr_handle1_t h_csr(algo);
-    bsr_handle1_t h_bsr(algo);
-    vec_t xc(Kokkos::view_alloc("slako::x_check", Kokkos::WithoutInitializing), nc);
-    vec_t yc(Kokkos::view_alloc("slako::y_check", Kokkos::WithoutInitializing), nr);
-    // Same bounds as the sweep's own defaults: a summation order that differs
-    // between the two kernels is rounding, a wrong column is far above it.
-    const double tol = std::is_same_v<S, double> ? 1e-12 : 1e-4;
-
-    for (int j = 1; j < nv_; ++j) {
-      copy_column(xi, j, xc);
-      if (ctx_.format == Format::Csr)
-        KokkosSparse::spmv(&h_csr, "N", S{1}, op_.csr(), xc, S{0}, yc);
-      else
-        KokkosSparse::spmv(&h_bsr, "N", S{1}, op_.bsr(), xc, S{0}, yc);
-      Kokkos::fence();
-
-      double num = 0.0, den = 0.0;
-      Kokkos::parallel_reduce(
-          "slako::check_column", Kokkos::RangePolicy<exec_space>(0, nr),
-          KOKKOS_LAMBDA(const std::size_t i, double& a, double& b) {
-            const double d = static_cast<double>(yi(i, j)) - static_cast<double>(yc(i));
-            a += d * d;
-            b += static_cast<double>(yc(i)) * static_cast<double>(yc(i));
-          },
-          num, den);
-      const double rel = den > 0.0 ? std::sqrt(num / den) : std::sqrt(num);
-      if (!(rel <= tol))
-        throw std::runtime_error(
-            "slako: multi-vector column " + std::to_string(j) +
-            " differs from a single-vector SpMV (rel_2norm=" + std::to_string(rel) + ")");
-    }
-  }
-
   const op_t& op_;
   RunContext ctx_;
-  int nv_;
-  bool permuted_;
-  mv_t x_, y_, xp_, yp_;
+  buffers_t buf_;
   std::unique_ptr<csr_handle_t> h_csr_;
   std::unique_ptr<bsr_handle_t> h_bsr_;
-  result_view_t y64_;
 };
 
 template <class S, class I>
-std::unique_ptr<SpmvMultiVector> make_multi_vector(const OperatorT<S, I>& op,
+std::unique_ptr<MultiVectorPath> make_multi_vector(const OperatorT<S, I>& op,
                                                    const RunContext& ctx) {
   if (ctx.vector_layout == VectorLayout::Right)
     return std::make_unique<SpmvMultiVectorImpl<S, I, Kokkos::LayoutRight>>(op, ctx);

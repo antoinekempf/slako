@@ -70,21 +70,33 @@ symmetric `reorder` axis (SELL is built from the reordered matrix).
 `C` is limited to 64 (a fixed array of partial sums per slice). Only host
 execution spaces have been run, though the kernel uses plain Kokkos.
 
-## SpMM is a path of `spmv`, not a kernel
+## SpMM is a path of each kernel, not a kernel
 
-`num_vectors` > 1 makes `spmv` hand KokkosKernels rank-2 views. A single vector
-keeps the rank-1 path it always had, so results recorded before the axis existed
+`num_vectors` > 1 makes `spmv` hand KokkosKernels rank-2 views, and `spmv_simd`
+and `spmv_sell` run their own multi-vector loops. A single vector keeps the
+rank-1 path every kernel always had, so results recorded before the axis existed
 stay comparable. The layout of the views is a runtime choice (`vector_layout`)
-over a compile-time view type, hence the small `SpmvMultiVector` interface with
-one implementation per layout.
+over a compile-time view type, hence the small `MultiVectorPath` interface with
+one implementation per layout, and `MultiVectorBuffers`, which owns X and Y (and
+their permuted copies), draws column `j` from `seed + j` and does the column
+checks for all three.
+
+The two hand-rolled kernels make **one pass** over the matrix, like KokkosKernels'
+CSR SpMM, so the cost model's "matrix once" holds for them. That is what bounds
+them: `spmv_sell` keeps one partial sum per (row of a slice, vector), hence
+`sell_c * num_vectors <= 1024`; `spmv_simd` keeps one SIMD accumulator per vector,
+hence at most 16, and its gather indexes X as one flat array (`col * num_vectors`
+row-major, `col + q * ncols` column-major), so that product has to fit the index
+type. A bound is refused at `setup()`, not overrun.
 
 Two conventions to keep in mind when reading SpMM numbers. First, the cost
 model counts the matrix once and x and y `num_vectors` times (`flops` scale with
 the count), so `GFLOP/s` is useful work per second and `GB/s` stays comparable
 with the single-vector figures. Second, verification: the reference has one
 column, so column 0 of Y is compared with it and the other columns are checked
-inside the kernel, untimed, against a single-vector SpMV of the same operator
-(on the operator's own numbering, so a reordered point is covered too).
+inside the kernel, untimed, against that kernel's own single-vector path on the
+same operator (on the operator's own numbering, so a reordered point is covered
+too).
 
 Mixed precision is the next thing that does not fit a single scalar type. When
 it arrives, the extension point is an *arithmetic policy* (`storage_t` /

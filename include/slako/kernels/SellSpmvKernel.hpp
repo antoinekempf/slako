@@ -4,6 +4,7 @@
 
 #include <slako/format/Operator.hpp>
 #include <slako/kernels/Kernel.hpp>
+#include <slako/kernels/MultiVector.hpp>
 
 namespace slako {
 
@@ -21,8 +22,13 @@ namespace slako {
 // y(row_of_slot(slot)): the indirect write is part of the timed kernel, as it
 // is in any SELL-C-sigma SpMV that returns y in the matrix's numbering.
 //
-// Format::Sell, block_size 1, one vector only. Host and device execution spaces
-// alike (plain Kokkos, no SIMD types), but only the host ones have been run.
+// Format::Sell, block_size 1. With num_vectors > 1 this is SpMM: the matrix is
+// still read once, each slice keeps one partial sum per (row, vector) -- so
+// sell_c * num_vectors must not exceed kSellMaxAccumulators -- and X and Y are
+// laid out as `vector_layout` says (`right`, row-major, puts the vectors of one
+// row side by side, which is what a column-by-column slice wants). Host and
+// device execution spaces alike (plain Kokkos, no SIMD types), but only the host
+// ones have been run.
 // Templated on Scalar and Index like SpmvKernel; see TypeDispatch.hpp.
 template <class Scalar, class Index>
 class SellSpmvKernel final : public Kernel {
@@ -47,6 +53,7 @@ class SellSpmvKernel final : public Kernel {
   vec_t x_, y_;
   vec_t xp_, yp_;
   mutable result_view_t y64_;
+  std::unique_ptr<MultiVectorPath> mv_;  // set iff num_vectors > 1
   Cost cost_;
 };
 

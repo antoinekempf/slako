@@ -90,6 +90,7 @@ add_library(slako SHARED
   src/core/Types.cpp
   src/core/Provenance.cpp
   src/core/Environment.cpp
+  src/core/Bandwidth.cpp
   src/engine/Expander.cpp
   src/engine/ThreadSweep.cpp
   src/engine/ExperimentSpec.cpp

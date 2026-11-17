@@ -8,6 +8,15 @@ compatible bumps its schema, not just the release number.
 ## Unreleased
 
 **Added**
+- A memory-bandwidth ceiling, measured at the start of every run at the run's thread
+  count and recorded in every point (`bandwidth`: `read_gbps`, `triad_gbps` as STREAM
+  counts it, the array size and the threads), with `derived.read_bw_fraction_lo/hi`,
+  the share of it that a point's two traffic models reach, and a `bw%` column in the
+  console table. Measured again at the end, with a warning if the machine moved by
+  more than 10%. `measure.bandwidth` and `measure.bandwidth_array_mib` control it;
+  `slako_engine bandwidth` prints it. The read figure uses blocks of independent
+  additions: a plain running sum is limited by the latency of one addition and
+  measured 5 GB/s on a core that moves 49.
 - `slako_engine run exp.yaml --threads 1,2,4,8`: the experiment once per thread count,
   each in a process of its own (Kokkos fixes its thread count at start-up), all
   appending to the same result file, told apart by `provenance.concurrency`.

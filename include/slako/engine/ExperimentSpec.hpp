@@ -57,6 +57,11 @@ struct ExperimentSpec {
     // spread across rounds is what the machine's drift looks like, and a median
     // across rounds is a number that does not depend on when the point ran.
     int rounds = 1;
+    // Measure the machine's memory-bandwidth ceiling at the start of the run (about
+    // a second) and record it with the fraction of it each point reaches. Size of
+    // each array in MiB; 0 picks it from the cache size.
+    bool bandwidth = true;
+    int bandwidth_array_mib = 0;
   };
 
   struct VerifySpec {

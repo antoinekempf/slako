@@ -280,6 +280,12 @@ void Runner::run(const std::vector<RunSpec>& sweep) {
     references[m] = ref;
   }
 
+  // The machine's bandwidth ceiling, before any point runs: what the fractions of
+  // bandwidth in the records are relative to.
+  if (spec_.measure.bandwidth)
+    bandwidth_ = measure_bandwidth(
+        static_cast<std::size_t>(spec_.measure.bandwidth_array_mib) << 20);
+
   const int rounds = spec_.measure.rounds;
   const std::size_t total = sweep.size() * static_cast<std::size_t>(rounds);
   std::size_t done = 0;
@@ -302,6 +308,7 @@ void Runner::run(const std::vector<RunSpec>& sweep) {
         RunRecord rec = execute_one(
             sweep[i], ref == references.end() ? result_view_t() : ref->second);
         rec.round = round + round_offset;
+        if (bandwidth_.measured()) rec.bandwidth = bandwidth_.as_map();
         rec.sweep_elapsed_s = sweep_clock.seconds();
         rec.timestamp_utc = utc_now_iso();
         // Streamed immediately: a job killed mid-sweep keeps every completed point.

@@ -3,6 +3,7 @@
 #include <functional>
 #include <vector>
 
+#include <slako/core/Bandwidth.hpp>
 #include <slako/core/Result.hpp>
 #include <slako/engine/Expander.hpp>
 #include <slako/engine/ExperimentSpec.hpp>
@@ -35,6 +36,10 @@ class Runner {
   // do not reuse each other's round numbers.
   int round_offset = 0;
 
+  // The ceiling measured at the start of run() (not measured() if the experiment turned
+  // it off), for the driver to compare with one taken at the end.
+  const BandwidthCeiling& bandwidth() const { return bandwidth_; }
+
   // Invoked before each point. The default writes one line to stderr so stdout
   // stays machine-readable when the console reporter is piped.
   std::function<void(std::size_t idx, std::size_t total, const RunSpec&)> on_begin;
@@ -43,6 +48,7 @@ class Runner {
   RunRecord execute_one(const RunSpec&, const result_view_t& reference);
 
   const ExperimentSpec& spec_;
+  BandwidthCeiling bandwidth_;
   std::function<void(const RunRecord&)> sink_;
 };
 

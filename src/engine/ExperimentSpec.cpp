@@ -156,10 +156,11 @@ ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
   }
 
   if (const auto m = root["measure"]) {
-    only_keys(m,
-              {"warmup", "repetitions", "min_time_s", "timeout_s", "statistic",
-               "flush_cache", "order", "order_seed", "rounds"},
-              "measure");
+    only_keys(
+        m,
+        {"warmup", "repetitions", "min_time_s", "timeout_s", "statistic", "flush_cache",
+         "order", "order_seed", "rounds", "bandwidth", "bandwidth_array_mib"},
+        "measure");
     if (m["warmup"]) s.measure.warmup = m["warmup"].as<int>();
     if (m["repetitions"]) s.measure.repetitions = m["repetitions"].as<int>();
     if (m["min_time_s"]) s.measure.min_time_s = m["min_time_s"].as<double>();
@@ -169,6 +170,9 @@ ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
     if (m["order"]) s.measure.order = scalar(m["order"], "measure.order");
     if (m["order_seed"]) s.measure.order_seed = m["order_seed"].as<std::uint64_t>();
     if (m["rounds"]) s.measure.rounds = m["rounds"].as<int>();
+    if (m["bandwidth"]) s.measure.bandwidth = m["bandwidth"].as<bool>();
+    if (m["bandwidth_array_mib"])
+      s.measure.bandwidth_array_mib = m["bandwidth_array_mib"].as<int>();
   }
 
   if (const auto v = root["verify"]) {
@@ -244,6 +248,7 @@ void ExperimentSpec::validate() const {
   if (measure.order != "sequential" && measure.order != "shuffled")
     fail("measure.order must be 'sequential' or 'shuffled'");
   if (measure.rounds < 1) fail("measure.rounds must be >= 1");
+  if (measure.bandwidth_array_mib < 0) fail("measure.bandwidth_array_mib must be >= 0");
   if (measure.statistic != "median" && measure.statistic != "min")
     fail("measure.statistic must be 'median' or 'min'");
 

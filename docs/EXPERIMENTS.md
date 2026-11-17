@@ -75,6 +75,8 @@ measure:
   order: shuffled                # shuffled (default) or sequential: see "Order and rounds"
   order_seed: 20260825           # seed of the shuffle
   rounds: 1                      # run the whole sweep this many times, each in its own order
+  bandwidth: true                # measure the machine's memory-bandwidth ceiling first (~1 s)
+  bandwidth_array_mib: 0         # size of each array in MiB; 0 picks it from the cache size
 
 verify:
   enabled: true

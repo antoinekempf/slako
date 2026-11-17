@@ -91,6 +91,7 @@ add_library(slako SHARED
   src/core/Provenance.cpp
   src/core/Environment.cpp
   src/engine/Expander.cpp
+  src/engine/ThreadSweep.cpp
   src/engine/ExperimentSpec.cpp
   src/io/MatrixBundle.cpp
   src/io/MatrixMarketSource.cpp

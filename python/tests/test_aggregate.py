@@ -5,7 +5,7 @@ does -- there is no C++ test matrix behind this, only this fixture.
 """
 import json
 
-from slako.aggregate import collapse_rounds, flag_unsteady, load, speedup
+from slako.aggregate import collapse_rounds, flag_unsteady, load, speedup, strong_scaling
 
 
 def _record(matrix_id, fmt, block_size, gflops):
@@ -250,3 +250,59 @@ def test_flag_unsteady_thresholds_are_parameters(tmp_path):
     assert not flag_unsteady(df)["unsteady"].any()
     assert not flag_unsteady(df, drift_pct=10, slow_pct=20)["unsteady"].any()
     assert flag_unsteady(df, drift_pct=1, slow_pct=1).set_index("run_id").loc["b", "unsteady"]
+
+
+def _scaling_record(run_id, threads, time_s, cpu="cpuA"):
+    r = _round_record(run_id, 0, time_s, cpu)
+    r["provenance"]["concurrency"] = str(threads)  # the engine writes it as a string
+    return r
+
+
+def test_strong_scaling_gives_speedup_and_efficiency(tmp_path):
+    recs = [_scaling_record("p", n, t) for n, t in [(1, 8.0), (2, 4.4), (4, 2.5)]]
+    out = strong_scaling(_write(tmp_path, recs)).set_index("threads")
+    assert list(out.index) == [1, 2, 4]
+    assert out.loc[1, "speedup"] == 1.0 and out.loc[1, "efficiency"] == 1.0
+    assert abs(out.loc[2, "speedup"] - 8.0 / 4.4) < 1e-12
+    assert abs(out.loc[2, "efficiency"] - (8.0 / 4.4) / 2) < 1e-12
+    assert abs(out.loc[4, "speedup"] - 3.2) < 1e-12
+    assert abs(out.loc[4, "efficiency"] - 0.8) < 1e-12
+
+
+def test_strong_scaling_is_per_point_and_per_machine(tmp_path):
+    recs = [_scaling_record("a", 1, 10.0), _scaling_record("a", 2, 5.0),   # scales perfectly
+            _scaling_record("b", 1, 10.0), _scaling_record("b", 2, 10.0),  # does not scale
+            _scaling_record("a", 1, 3.0, "cpuB"), _scaling_record("a", 2, 3.0, "cpuB")]
+    out = strong_scaling(_write(tmp_path, recs))
+    eff = {(r["run_id"], r["provenance.cpu_model"], r["threads"]): r["efficiency"]
+           for _, r in out.iterrows()}
+    assert eff[("a", "cpuA", 2)] == 1.0
+    assert eff[("b", "cpuA", 2)] == 0.5
+    assert eff[("a", "cpuB", 2)] == 0.5  # another machine, not mixed with cpuA's baseline
+
+
+def test_strong_scaling_takes_the_median_over_repeated_records(tmp_path):
+    # three passes at 1 thread and at 2: the speedup is a ratio of medians
+    recs = [_scaling_record("p", 1, t) for t in (9.0, 10.0, 11.0)]
+    recs += [_scaling_record("p", 2, t) for t in (4.0, 5.0, 40.0)]  # one wild outlier
+    for i, r in enumerate(recs):
+        r["round"] = i % 3
+    out = strong_scaling(_write(tmp_path, recs)).set_index("threads")
+    assert out.loc[1, "rounds"] == 3 and out.loc[2, "rounds"] == 3
+    assert out.loc[2, "speedup"] == 10.0 / 5.0  # median 10 over median 5; the outlier did not move it
+
+
+def test_strong_scaling_baseline_can_be_chosen_and_may_be_missing(tmp_path):
+    recs = [_scaling_record("p", n, t) for n, t in [(1, 8.0), (2, 4.0), (4, 2.0)]]
+    recs += [_scaling_record("q", n, t) for n, t in [(1, 8.0), (4, 2.0)]]  # never ran at 2
+    out = strong_scaling(_write(tmp_path, recs), baseline_threads=2)
+    p = out[out["run_id"] == "p"].set_index("threads")
+    assert p.loc[2, "speedup"] == 1.0 and p.loc[4, "speedup"] == 2.0
+    assert p.loc[4, "efficiency"] == 1.0  # twice the threads, twice as fast, from the baseline of 2
+    q = out[out["run_id"] == "q"]
+    assert q["speedup"].isna().all() and q["efficiency"].isna().all()  # no baseline: no figure
+
+
+def test_strong_scaling_on_a_single_thread_count(tmp_path):
+    out = strong_scaling(_write(tmp_path, [_scaling_record("p", 4, 2.0)]))
+    assert len(out) == 1 and out.loc[0, "speedup"] == 1.0 and out.loc[0, "efficiency"] == 1.0

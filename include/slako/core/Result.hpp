@@ -36,6 +36,10 @@ struct RunRecord {
   std::map<std::string, std::string> config;   // format, block_size, algo
   std::map<std::string, double> matrix_stats;  // rows, nnz, fill_ratio
   std::map<std::string, std::string> notes;    // metadata
+  // Power and frequency state over the measurement (see core/Environment.hpp):
+  // read before warmup and after the last repetition, "a->b" for a field that
+  // changed in between.
+  std::map<std::string, std::string> environment;
 
   Cost cost;
   Samples samples;

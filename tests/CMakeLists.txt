@@ -5,6 +5,7 @@ set(SLAKO_TESTS
   core
   delaunay
   ell
+  environment
   expander
   fem
   generator

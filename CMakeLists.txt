@@ -89,6 +89,7 @@ add_custom_target(slako_git_sha
 add_library(slako SHARED
   src/core/Types.cpp
   src/core/Provenance.cpp
+  src/core/Environment.cpp
   src/engine/Expander.cpp
   src/engine/ExperimentSpec.cpp
   src/io/MatrixBundle.cpp

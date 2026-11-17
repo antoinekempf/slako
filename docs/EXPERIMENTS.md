@@ -27,7 +27,7 @@ rather than run a different experiment from the one you wrote
 | `experiments/v0_spmv.yaml` | CSR versus BSR, across block size, on a DG-Q3 operator |
 | `experiments/precision_and_index_width.yaml` | what fp32 values and 32-bit indices buy, for CSR and BSR, against the bandwidth model |
 | `experiments/spmm_num_vectors.yaml` | how throughput moves with the number of right-hand sides and the layout of the multi-vectors, for CSR and BSR |
-| `experiments/sell_c_sigma.yaml` | what SELL-C-sigma padding costs and what sorting buys back, against CSR, on an unstructured FEM operator |
+| `experiments/sell_c_sigma.yaml` | what SELL-C-sigma padding costs and what sorting buys back, against CSR and plain ELLPACK, on an unstructured FEM operator |
 | `experiments/spmm_hand_rolled_kernels.yaml` | SpMM on `spmv`, `spmv_simd` and `spmv_sell` across the vector count and the layout of X and Y, on an unstructured FEM operator |
 | `experiments/rcm_reordering.yaml` | what a reverse Cuthill-McKee ordering buys, on an unstructured FEM operator, from a random and from a sweep numbering |
 
@@ -72,6 +72,9 @@ measure:
   timeout_s: 120                 # per point; the point is recorded as truncated
   statistic: median              # median (default) or min
   flush_cache: false             # software cache flush; see docs/ARCHITECTURE.md first
+  order: shuffled                # shuffled (default) or sequential: see "Order and rounds"
+  order_seed: 20260825           # seed of the shuffle
+  rounds: 1                      # run the whole sweep this many times, each in its own order
 
 verify:
   enabled: true
@@ -90,7 +93,7 @@ Every axis value is read as a string; `block_size: [4]` and `["4"]` are the same
 
 | axis | values | notes |
 |---|---|---|
-| `format` | `csr`, `bsr`, `sell` | `sell` is SELL-C-sigma (sliced ELLPACK), run only by the `spmv_sell` kernel: KokkosKernels' `spmv` refuses it. Needs `block_size` 1 |
+| `format` | `csr`, `bsr`, `sell`, `ell` | `sell` is SELL-C-sigma (sliced ELLPACK), run only by the `spmv_sell` kernel: KokkosKernels' `spmv` refuses it. `ell` is plain ELLPACK (every row padded to the longest row of the matrix), KokkosKernels' own single-slice `SellMatrix`, run by `spmv`; its SpMV has no algorithm choice and is rank-1 only, so it needs `spmv_algorithm: default` and `num_vectors: 1`. Both need `block_size` 1 |
 | `sell_c` | 1 to 64 | rows per slice, for `sell` (default 8). The slice is stored column by column, so a SIMD unit or a warp walks `C` rows in lockstep; every slice is padded to its longest row |
 | `sell_sigma` | any positive integer | for `sell` (default 1): rows are sorted by decreasing length inside windows of `sigma` consecutive rows before slicing, to cut the padding. 1 is no sorting; a window of the whole matrix is the most a sort can do. With `sigma` > 1 the kernel writes `y` through the row permutation, and that indirect write is in the timed region |
 | `block_size` | any positive integer | must be 1 for `csr`; must divide the row count for `bsr` |
@@ -104,9 +107,10 @@ Every axis value is read as a string; `block_size: [4]` and `["4"]` are the same
 An axis you leave out takes its first/default value (`csr`, 1, `default`,
 `fp64`, `int32`, 1, `left`, `natural`; `sell_c` 8, `sell_sigma` 1).
 
-`arith` and `index_type` apply to `spmv`, `spmv_simd` and `spmv_sell`;
-`num_vectors` and `vector_layout` to all three; `sell_c` and `sell_sigma` to
-`spmv_sell`. The cost model (`bytes_min`,
+`arith` and `index_type` apply to every kernel; `num_vectors` and
+`vector_layout` to `spmv`, `spmv_simd` and `spmv_sell` (not `spmv_sell_simd`);
+`sell_c` and `sell_sigma` to the two SELL kernels. `spmv_sell_simd` also needs
+`sell_c` to be a multiple of the SIMD width. The cost model (`bytes_min`,
 `bytes_max`) follows the widths of the operator that ran. A kernel you write
 must honour `arith`, `index_type` and `num_vectors` and report them in `metadata()`, or refuse
 them in `setup()`: asking for a value other than the default from a kernel that
@@ -118,6 +122,11 @@ fp32 or multi-vector ones.
 `when` is matched against a sweep point; if it matches, every key of `require`
 must hold or the point is dropped. Use them to remove combinations that cannot
 exist (CSR with a block size) instead of letting them fail at run time.
+
+A value on either side may be a list, meaning "any of these", so a format that
+two kernels can run does not need one constraint per kernel:
+`{when: {format: sell}, require: {kernel: [spmv_sell, spmv_sell_simd]}}`. A scalar
+is the one accepted value, as before; an empty list is an error.
 
 The kernel's name is visible to constraints under the key `kernel`, so a format
 only one kernel can run is pruned for the others in the same experiment:
@@ -189,6 +198,28 @@ to optimal. Use `fem_unstructured` for that.
   cache.** `rcm_reordering.yaml` is sized for a laptop; see its header.
 - `repetitions` is a minimum and `min_time_s` another: both must be satisfied,
   so a very fast kernel still gets enough time and a slow one enough samples.
+
+### Order and rounds
+
+Run in the order of the axes, the points of a sweep line anything that drifts
+with time up with the last axis: a CPU that warms up over the sweep, a battery
+that drains, a neighbour that starts a job. The last axis then *looks* like it
+has an effect, and no per-point check can tell, because each point was fine when
+it ran. So by default (`order: shuffled`) the points of each matrix run in a
+seeded random order (`order_seed`; the same order on every platform). The
+matrices stay grouped, since their data is loaded once. `order: sequential` gives
+the order of the axes back.
+
+`rounds: N` runs the whole sweep N times, each time in its own shuffled order. A
+point then has N records, told apart by their `round`, and what a single run
+cannot show becomes visible: a point whose records differ by much across rounds
+was measured on a machine that was not steady, and the median across rounds is a
+figure that does not depend on *when* the point ran. Records carry
+`timestamp_utc` and `sweep_elapsed_s`, so a drift in the `environment` block can
+be laid against the timeline. `slako.aggregate.collapse_rounds` does the median in
+Python. Three rounds of a sweep that is cheap enough is a better use of the same
+time than one round with more repetitions: repetitions inside a point share one
+moment of the machine's life, rounds do not.
 
 ### Threads and placement
 

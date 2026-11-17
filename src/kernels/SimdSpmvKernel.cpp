@@ -10,53 +10,10 @@
 #include <Kokkos_SIMD.hpp>
 
 #include <slako/kernels/KernelUtil.hpp>
+#include <slako/kernels/SimdUtil.hpp>
 #include <slako/kernels/TypeDispatch.hpp>
 
 namespace slako {
-namespace {
-
-template <class S>
-using simd_of = Kokkos::Experimental::simd<S>;
-
-// NOT Kokkos::Experimental::simd<Index>: that picks Index's OWN native width,
-// which is not simd<S>'s on any ISA where the two types differ in size -- e.g.
-// on AVX2, simd<double> is 4-wide (256 bits / 64) but simd<int> is 8-wide
-// (256 bits / 32). unchecked_gather_from needs exactly as many indices as the
-// value vector has lanes, so the index type is pinned to the value type's own
-// Abi instead of asking Kokkos to pick one for Index. Caught only by actually
-// compiling for AVX2 (avx2_fixed_size<4> vs <8> is a hard compile error
-// there); silently well-defined by coincidence on the NEON build this kernel
-// was first written and tested against, which is exactly why this needed a
-// second ISA to find. With `index_type` and `arith` as axes the same pairing
-// now also covers fp32 values with 64-bit indices.
-template <class S, class I>
-using simd_index_of = Kokkos::Experimental::basic_simd<I, typename simd_of<S>::abi_type>;
-
-// Whether the x entries are fetched with Kokkos' own gather, or lane by lane.
-//
-// Kokkos 5.2.2 has no usable gather for float on AVX2 (the fp32 and 32-bit
-// index pairing fails to compile inside Kokkos_SIMD_AVX2.hpp), and an
-// 8-lane vector of 64-bit indices -- what fp32 values would need -- does not
-// exist there. So fp32 loads x one lane at a time into a register-sized
-// buffer and builds the SIMD vector from it; fp64 keeps Kokkos' gather.
-// `simd_gather` in the record says which one a point used, because the two are
-// not the same kernel and a fp32/fp64 timing comparison has to know it.
-//
-// Checked: fp64 with int32 and int64 compiles for NEON (the native build, run)
-// and x86 AVX2 (compile only); every combination compiles for NEON.
-template <class S>
-constexpr bool kNativeGather = std::is_same_v<S, double>;
-
-// Not constexpr: basic_simd<T,Abi>::size is itself a runtime-callable
-// integral_constant, and there is no need to force this through a constexpr
-// path just to read it.
-template <class S>
-int simd_width() {
-  return static_cast<int>(simd_of<S>::size());
-}
-
-}  // namespace
-
 namespace {
 
 // y = A x for one vector.
@@ -238,21 +195,7 @@ void SimdSpmvKernel<S, I>::setup(const RunContext& ctx) {
     return;
   }
 
-  // Same seed convention as SpmvKernel: fixed, random, reported, and drawn in
-  // fp64 whatever the point's scalar type (see make_random_x()).
-  x_ = make_random_x<S>("slako::x_simd", op_.num_cols(), ctx.seed);
-  y_ = vec_t(Kokkos::view_alloc("slako::y_simd", Kokkos::WithoutInitializing),
-             op_.num_rows());
-  Kokkos::deep_copy(y_, S{0});
-
-  if (op_.reorder() != Reorder::Natural) {
-    xp_ = vec_t(Kokkos::view_alloc("slako::x_simd_perm", Kokkos::WithoutInitializing),
-                op_.num_cols());
-    yp_ = vec_t(Kokkos::view_alloc("slako::y_simd_perm", Kokkos::WithoutInitializing),
-                op_.num_rows());
-    op_.to_permuted(x_, xp_);
-    Kokkos::deep_copy(yp_, S{0});
-  }
+  buf_ = VectorBuffers<S, I>(op_, ctx.seed);
 
   cost_ = op_.spmv_cost(*ctx.matrix);
   Kokkos::fence();
@@ -261,15 +204,13 @@ void SimdSpmvKernel<S, I>::setup(const RunContext& ctx) {
 template <class S, class I>
 void SimdSpmvKernel<S, I>::run() {
   if (mv_) return mv_->run();
-  const bool permuted = op_.reorder() != Reorder::Natural;
-  simd_single<S, I>(op_.csr(), permuted ? xp_ : x_, permuted ? yp_ : y_);
+  simd_single<S, I>(op_.csr(), buf_.x(), buf_.y());
 }
 
 template <class S, class I>
 result_view_t SimdSpmvKernel<S, I>::result() const {
   if (mv_) return mv_->result();
-  if (op_.reorder() != Reorder::Natural) op_.from_permuted(yp_, y_);
-  return to_result<S>(y_, y64_);
+  return buf_.result(op_);
 }
 
 template <class S, class I>

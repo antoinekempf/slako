@@ -15,7 +15,18 @@ compatible bumps its schema, not just the release number.
 - `verify.reference` can name the `kernel`, so the reference of an experiment with
   several kernels no longer depends on the order they are listed in.
 
+**Changed**
+- Points now run in a seeded random order by default (`measure.order: shuffled`,
+  `measure.order_seed`), matrices staying grouped; `order: sequential` gives the
+  order of the axes back. Run in axis order, a drift of the machine over time is
+  indistinguishable from an effect of the last axis. The records are the same,
+  only their order in the file differs. The shuffle uses only the raw output of
+  `std::mt19937_64`, so it is the same order on every platform.
+
 **Added**
+- `measure.rounds`: run the whole sweep N times, each in its own order. Every
+  record carries its `round`, and every record its `timestamp_utc` and
+  `sweep_elapsed_s`, to put it on the timeline of the run.
 - `arith` axis: `fp32` next to `fp64`. The matrix is still read or generated in
   fp64 and converted when the operator is built; `x` is drawn in fp64 and
   converted so an fp32 point and the fp64 reference see the same vector. fp32
@@ -42,11 +53,22 @@ compatible bumps its schema, not just the release number.
   platform, a baseline for `rcm`) and `degree` (block rows by increasing
   degree, stable). Both work on the graph of blocks like `rcm`, for CSR and BSR;
   `random` reports its seed as `reorder_seed`.
+- `spmv_sell_simd`: SELL-C-sigma walked with explicit `Kokkos::simd` (one SIMD
+  accumulator per group of `width` rows of a slice; contiguous value loads and
+  `x` gathers), to set against `spmv_sell`'s scalar loop. Needs `sell_c` to be a
+  multiple of the SIMD width; one vector. Reports `simd_width` and `simd_gather`.
+  The SIMD helpers are now shared with `spmv_simd`.
+- `format: ell`, plain ELLPACK through KokkosKernels' own single-slice
+  `SellMatrix`, run by `spmv`. Its SpMV is rank-1 only and has no algorithm
+  choice, so `num_vectors` > 1 and any `spmv_algorithm` but `default` are
+  refused rather than ignored. Reports `ell_width`.
 - `format: sell`, SELL-C-sigma, with `sell_c` (slice height, 1 to 64) and
   `sell_sigma` (sorting window), run by a new hand-rolled `spmv_sell` kernel
   (KokkosKernels 5.2.2 only has a single-slice ELLPACK). Padding is counted in
   `stored_values` and `fill_ratio` and as traffic, not as flops. `spmv` refuses
   `sell`. Reports `sell_c`, `sell_sigma` and `sell_slices`.
+- A constraint's `when` and `require` values may be lists ("any of these"), as in
+  `require: {kernel: [spmv_sell, spmv_sell_simd]}`; a scalar keeps its meaning.
 - Constraints can name the kernel (`when: {kernel: spmv_sell}`), so a format
   only one kernel can run is pruned for the others instead of failing at run
   time.

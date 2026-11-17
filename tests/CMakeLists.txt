@@ -4,6 +4,7 @@ set(SLAKO_TESTS
   arith_index
   core
   delaunay
+  ell
   expander
   fem
   generator
@@ -15,9 +16,11 @@ set(SLAKO_TESTS
   reporter
   runner
   sell
+  sell_simd
   spmm
   spmv
   spmv_simd
+  sweep_order
   types
   verification
 )

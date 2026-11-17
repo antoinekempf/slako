@@ -15,7 +15,12 @@ using scalar_t = double;
 // csr and bsr: KokkosKernels' matrices. sell: sliced ELLPACK (SELL-C-sigma),
 // SLAKO's own storage -- KokkosKernels 5.2.2 has only a one-slice ELLPACK -- and
 // run by the `spmv_sell` kernel.
-enum class Format { Csr, Bsr, Sell };
+//
+// ell: ELLPACK, every row padded to the longest row of the whole matrix, stored
+// column by column. It is KokkosKernels' own SellMatrix (which holds a single
+// slice) and runs on KokkosKernels' `spmv`; it is the one-slice limit of sell, and
+// the reason that one is SLAKO's own.
+enum class Format { Csr, Bsr, Sell, Ell };
 
 // Parameters of Format::Sell. c: rows per slice (the SIMD-friendly height; 1 to
 // kSellMaxC). sigma: rows are sorted by decreasing length inside windows of

@@ -51,6 +51,15 @@ multi-slice SELL SpMV to wrap, and `format=sell` is built by SLAKO
 (`OperatorT::sell_t`) and run by its own `spmv_sell` kernel. `spmv` refuses
 `sell` explicitly rather than treat it as BSR.
 
+What KokkosKernels does have is the one-slice limit, plain ELLPACK, and SLAKO
+exposes it as `format: ell` on `spmv` (through `KokkosSparse::Experimental::spmv`,
+which takes no handle and no algorithm and only rank-1 vectors: the format refuses
+`num_vectors` > 1 and any `spmv_algorithm` but `default` instead of ignoring them).
+It uses KokkosKernels' conventions: column by column, padding with an index of
+-1 and a value of 0. It is the point on the way from CSR to SELL where nothing is
+sorted and the whole matrix is one slice, so on a matrix with uneven rows it shows
+what the slicing and the sorting are for.
+
 Layout: slice `s` holds `C` rows column by column (entry `j` of slice row `r` at
 `slice_offsets(s) + j*C + r`), so for each column the `C` values are contiguous
 and the matching `x` entries are a gather. A slice is padded to its longest
@@ -66,6 +75,16 @@ as work (`flops` stays `2 * nnz`), so a padded format is penalised the way a
 padded BSR block is. The row permutation is counted only when `sigma` > 1.
 `spmv_sell` takes one vector and `block_size` 1, and composes with the
 symmetric `reorder` axis (SELL is built from the reordered matrix).
+
+`spmv_sell_simd` is the same loop with explicit `Kokkos::simd`: a slice is
+`C / width` SIMD accumulators; per column of the slice each group is one load of
+contiguous values and one gather of `x`, as in `spmv_simd`, and the row sums are
+placed through the permutation (with `sigma` > 1) at the end. It needs `C` to be a
+multiple of the SIMD width and takes one vector. It shares the SIMD helpers
+(`kernels/SimdUtil.hpp`) with `spmv_simd`, including the emulated gather for fp32.
+Its `simd_width` record says what the build actually gave: **1 on a Kokkos built
+without an architecture flag**, which is what the default installs here are, and
+then it is a scalar loop under another name.
 
 `C` is limited to 64 (a fixed array of partial sums per slice). Only host
 execution spaces have been run, though the kernel uses plain Kokkos.

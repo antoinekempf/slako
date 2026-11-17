@@ -7,6 +7,7 @@
 #include <slako/format/Operator.hpp>
 #include <slako/kernels/Kernel.hpp>
 #include <slako/kernels/MultiVector.hpp>
+#include <slako/kernels/VectorBuffers.hpp>
 
 namespace slako {
 
@@ -21,6 +22,10 @@ namespace slako {
 // comparable. The multi-vector path lives behind MultiVectorPath (below),
 // since its layout is a runtime choice (`vector_layout`) over a compile-time
 // view type.
+//
+// format=ell is KokkosKernels' SellMatrix, a single-slice ELLPACK. Its SpMV takes
+// no handle and no algorithm and is rank-1 only, so that format refuses
+// `num_vectors` > 1 and any `spmv_algorithm` but `default` rather than ignore them.
 //
 // Note how little code there is here: KokkosSparse::spmv dispatches on the
 // matrix type, so the CSR and BSR paths share a single body. The framework's
@@ -43,12 +48,7 @@ class SpmvKernel final : public Kernel {
  private:
   RunContext ctx_;
   op_t op_;
-  // x_ and y_ are always in the matrix's natural numbering. For a reordered
-  // operator, run() works on xp_/yp_ (permuted, filled in setup()) and result()
-  // maps yp_ back into y_, outside the timed region.
-  vec_t x_, y_;
-  vec_t xp_, yp_;
-  mutable result_view_t y64_;            // fp64 copy of y_, only used when Scalar != fp64
+  VectorBuffers<Scalar, Index> buf_;     // x and y, and their permuted copies
   std::unique_ptr<MultiVectorPath> mv_;  // set iff num_vectors > 1
   Cost cost_;
 

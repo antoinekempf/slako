@@ -47,11 +47,11 @@ namespace slako {
 // and gather are used inside the parallel loop, and this kernel has not been
 // built or run against a device backend (CUDA, HIP, SYCL). See README's
 // Scope section.
-template <class Scalar, class Index>
+template <class Scalar, class Index, class Value = Scalar>
 class SimdSpmvKernel final : public Kernel {
  public:
   using exec_space = Kokkos::DefaultExecutionSpace;
-  using op_t = OperatorT<Scalar, Index>;
+  using op_t = OperatorT<Scalar, Index, Value>;
   using vec_t = typename op_t::vec_t;
 
   std::string name() const override { return "spmv_simd"; }
@@ -65,8 +65,8 @@ class SimdSpmvKernel final : public Kernel {
  private:
   RunContext ctx_;
   op_t op_;
-  VectorBuffers<Scalar, Index> buf_;     // x and y, and their permuted copies
-  std::unique_ptr<MultiVectorPath> mv_;  // set iff num_vectors > 1
+  VectorBuffers<Scalar, Index, Value> buf_;  // x and y, and their permuted copies
+  std::unique_ptr<MultiVectorPath> mv_;      // set iff num_vectors > 1
   Cost cost_;
 };
 

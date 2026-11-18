@@ -35,13 +35,13 @@ KokkosSparse::SPMVAlgorithm to_kk_algo(SpmvAlgo a) {
 
 // Y = A*X through KokkosKernels, for one layout of the multi-vectors. The X and
 // Y buffers and the column checks are MultiVectorBuffers'.
-template <class S, class I, class Layout>
+template <class S, class I, class V, class Layout>
 class SpmvMultiVectorImpl final : public MultiVectorPath {
  public:
   using exec_space = Kokkos::DefaultExecutionSpace;
-  using op_t = OperatorT<S, I>;
+  using op_t = OperatorT<S, I, V>;
   using vec_t = typename op_t::vec_t;
-  using buffers_t = MultiVectorBuffers<S, I, Layout>;
+  using buffers_t = MultiVectorBuffers<S, I, Layout, V>;
   using mv_t = typename buffers_t::mv_t;
 
   SpmvMultiVectorImpl(const op_t& op, const RunContext& ctx)
@@ -49,18 +49,28 @@ class SpmvMultiVectorImpl final : public MultiVectorPath {
     // Built here, not in run(): handle construction must stay outside the
     // timed region.
     const auto algo = to_kk_algo(ctx.algo);
-    if (ctx.format == Format::Csr)
+    if (ctx.format == Format::Csr) {
       h_csr_ = std::make_unique<csr_handle_t>(algo);
-    else
-      h_bsr_ = std::make_unique<bsr_handle_t>(algo);
+    } else {
+      if constexpr (std::is_same_v<S, V>) {
+        h_bsr_ = std::make_unique<bsr_handle_t>(algo);
+      } else {
+        throw std::runtime_error(
+            "slako: KokkosKernels' BSR SpMM needs the matrix and the vectors in one "
+            "precision (its block GEMM does not compile otherwise): with arith=mixed "
+            "use num_vectors=1, or the csr, ell or sell formats");
+      }
+    }
   }
 
   void run() override {
     // beta = 0, as in the single-vector path.
-    if (ctx_.format == Format::Csr)
+    if (ctx_.format == Format::Csr) {
       KokkosSparse::spmv(h_csr_.get(), "N", S{1}, op_.csr(), buf_.x(), S{0}, buf_.y());
-    else
-      KokkosSparse::spmv(h_bsr_.get(), "N", S{1}, op_.bsr(), buf_.x(), S{0}, buf_.y());
+    } else {
+      if constexpr (std::is_same_v<S, V>)
+        KokkosSparse::spmv(h_bsr_.get(), "N", S{1}, op_.bsr(), buf_.x(), S{0}, buf_.y());
+    }
   }
 
   result_view_t result() override {
@@ -92,18 +102,18 @@ class SpmvMultiVectorImpl final : public MultiVectorPath {
   std::unique_ptr<bsr_handle_t> h_bsr_;
 };
 
-template <class S, class I>
-std::unique_ptr<MultiVectorPath> make_multi_vector(const OperatorT<S, I>& op,
+template <class S, class I, class V>
+std::unique_ptr<MultiVectorPath> make_multi_vector(const OperatorT<S, I, V>& op,
                                                    const RunContext& ctx) {
   if (ctx.vector_layout == VectorLayout::Right)
-    return std::make_unique<SpmvMultiVectorImpl<S, I, Kokkos::LayoutRight>>(op, ctx);
-  return std::make_unique<SpmvMultiVectorImpl<S, I, Kokkos::LayoutLeft>>(op, ctx);
+    return std::make_unique<SpmvMultiVectorImpl<S, I, V, Kokkos::LayoutRight>>(op, ctx);
+  return std::make_unique<SpmvMultiVectorImpl<S, I, V, Kokkos::LayoutLeft>>(op, ctx);
 }
 
 }  // namespace
 
-template <class S, class I>
-void SpmvKernel<S, I>::setup(const RunContext& ctx) {
+template <class S, class I, class V>
+void SpmvKernel<S, I, V>::setup(const RunContext& ctx) {
   ctx_ = ctx;
   if (ctx.format == Format::Sell)
     throw std::runtime_error(
@@ -131,7 +141,7 @@ void SpmvKernel<S, I>::setup(const RunContext& ctx) {
     return;
   }
 
-  buf_ = VectorBuffers<S, I>(op_, ctx.seed);
+  buf_ = VectorBuffers<S, I, V>(op_, ctx.seed);
 
   using csr_handle_t =
       KokkosSparse::SPMVHandle<exec_space, typename op_t::crs_t, vec_t, vec_t>;
@@ -152,8 +162,8 @@ void SpmvKernel<S, I>::setup(const RunContext& ctx) {
   Kokkos::fence();
 }
 
-template <class S, class I>
-void SpmvKernel<S, I>::run() {
+template <class S, class I, class V>
+void SpmvKernel<S, I, V>::run() {
   if (mv_) return mv_->run();
 
   // beta = 0 rather than 1: with beta = 1 the result grows across repetitions
@@ -171,14 +181,14 @@ void SpmvKernel<S, I>::run() {
                                      buf_.y());
 }
 
-template <class S, class I>
-result_view_t SpmvKernel<S, I>::result() const {
+template <class S, class I, class V>
+result_view_t SpmvKernel<S, I, V>::result() const {
   if (mv_) return mv_->result();
   return buf_.result(op_);
 }
 
-template <class S, class I>
-std::map<std::string, std::string> SpmvKernel<S, I>::metadata() const {
+template <class S, class I, class V>
+std::map<std::string, std::string> SpmvKernel<S, I, V>::metadata() const {
   std::map<std::string, std::string> m = {
       {"arith", to_string(ctx_.arith)},
       {"index_type", to_string(ctx_.index_type)},
@@ -193,9 +203,18 @@ std::map<std::string, std::string> SpmvKernel<S, I>::metadata() const {
   return m;
 }
 
+namespace {
+struct SpmvFactory {
+  template <class S, class I, class V>
+  static std::unique_ptr<Kernel> make() {
+    return std::make_unique<SpmvKernel<S, I, V>>();
+  }
+};
+}  // namespace
+
 SLAKO_REGISTER(KernelRegistry, "spmv", "y <- A*x", [] {
   return std::unique_ptr<Kernel>(
-      new TypeDispatchedKernel("spmv", &make_typed_kernel<SpmvKernel>));
+      new TypeDispatchedKernel("spmv", &make_typed_kernel<SpmvFactory>));
 })
 
 }  // namespace slako

@@ -39,11 +39,11 @@ namespace slako {
 // gathers, exactly as in spmv_simd. It needs sell_c to be a multiple of the SIMD
 // width (see `simd_width` in the record: 1 means a build without a Kokkos
 // architecture flag, and then it is a scalar loop in disguise) and takes one vector.
-template <class Scalar, class Index, bool Simd = false>
+template <class Scalar, class Index, class Value = Scalar, bool Simd = false>
 class SellSpmvKernelT final : public Kernel {
  public:
   using exec_space = Kokkos::DefaultExecutionSpace;
-  using op_t = OperatorT<Scalar, Index>;
+  using op_t = OperatorT<Scalar, Index, Value>;
   using vec_t = typename op_t::vec_t;
 
   std::string name() const override { return Simd ? "spmv_sell_simd" : "spmv_sell"; }
@@ -57,15 +57,15 @@ class SellSpmvKernelT final : public Kernel {
  private:
   RunContext ctx_;
   op_t op_;
-  VectorBuffers<Scalar, Index> buf_;     // x and y, and their permuted copies
-  std::unique_ptr<MultiVectorPath> mv_;  // set iff num_vectors > 1
+  VectorBuffers<Scalar, Index, Value> buf_;  // x and y, and their permuted copies
+  std::unique_ptr<MultiVectorPath> mv_;      // set iff num_vectors > 1
   Cost cost_;
 };
 
 // The two kernels as two-parameter templates, which is what TypeDispatch wants.
-template <class Scalar, class Index>
-using SellSpmvKernel = SellSpmvKernelT<Scalar, Index, false>;
-template <class Scalar, class Index>
-using SellSimdSpmvKernel = SellSpmvKernelT<Scalar, Index, true>;
+template <class Scalar, class Index, class Value = Scalar>
+using SellSpmvKernel = SellSpmvKernelT<Scalar, Index, Value, false>;
+template <class Scalar, class Index, class Value = Scalar>
+using SellSimdSpmvKernel = SellSpmvKernelT<Scalar, Index, Value, true>;
 
 }  // namespace slako

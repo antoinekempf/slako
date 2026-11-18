@@ -33,27 +33,32 @@ namespace slako {
 //
 // The format tag is likewise runtime: the branch is taken once per run() call,
 // around a full spmv, so it is unmeasurable.
-template <class Scalar, class Index>
+//
+// `Value` is the type the matrix values are stored in, `Scalar` that of the vectors (and
+// so of the accumulation). They are the same except for mixed precision: values in float,
+// vectors in double.
+template <class Scalar, class Index, class Value = Scalar>
 class OperatorT {
  public:
   using scalar_type = Scalar;
+  using value_type = Value;
   using index_type = Index;
   using exec_space = Kokkos::DefaultExecutionSpace;
   using device_t = Kokkos::Device<exec_space, exec_space::memory_space>;
   using vec_t = Kokkos::View<Scalar*, exec_space>;
 
-  using crs_t = KokkosSparse::CrsMatrix<Scalar, Index, device_t, void, Index>;
+  using crs_t = KokkosSparse::CrsMatrix<Value, Index, device_t, void, Index>;
   // Experimental namespace as of KokkosKernels 5.2.2: the BSR API is not yet
   // stabilised upstream. The alias is confined here, so a namespace move in a
   // later version touches one line of the project.
   using bsr_t =
-      KokkosSparse::Experimental::BsrMatrix<Scalar, Index, device_t, void, Index>;
+      KokkosSparse::Experimental::BsrMatrix<Value, Index, device_t, void, Index>;
 
   // ELLPACK as KokkosKernels stores it: a SellMatrix of one slice, column by
   // column (entry j of row i at i + j * rows), every row padded to the longest row
   // with an index of -1 and a value of 0.
   using ell_t =
-      KokkosSparse::Experimental::SellMatrix<Scalar, Index, device_t, void, Index>;
+      KokkosSparse::Experimental::SellMatrix<Value, Index, device_t, void, Index>;
 
   // SELL-C-sigma storage. Slice s holds the C rows s*C .. s*C+C-1 (after the
   // sigma-sort), column by column: entry j of row r of the slice is at
@@ -70,7 +75,7 @@ class OperatorT {
     Index sell_nnz = 0;  // stored entries, padding included
     Kokkos::View<Index*, exec_space> slice_offsets;
     Kokkos::View<Index*, exec_space> entries;
-    Kokkos::View<Scalar*, exec_space> values;
+    Kokkos::View<Value*, exec_space> values;
     Kokkos::View<Index*, exec_space> row_of_slot;
   };
 
@@ -184,6 +189,9 @@ extern template class OperatorT<double, std::int32_t>;
 extern template class OperatorT<float, std::int32_t>;
 extern template class OperatorT<double, std::int64_t>;
 extern template class OperatorT<float, std::int64_t>;
+// Mixed precision: float matrix values, double vectors.
+extern template class OperatorT<double, std::int32_t, float>;
+extern template class OperatorT<double, std::int64_t, float>;
 
 using Operator = OperatorT<scalar_t, ordinal_t>;
 

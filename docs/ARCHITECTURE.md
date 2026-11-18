@@ -23,8 +23,8 @@ unmeasurable.
 
 The value type and the index type are different: KokkosKernels' matrix and
 handle types carry them, so `arith` (fp64, fp32) and `index_type` (int32, int64)
-are template parameters. `OperatorT<Scalar, Index>` and the kernels
-(`SpmvKernel<Scalar, Index>`, `SimdSpmvKernel<Scalar, Index>`) are templates, the
+are template parameters. `OperatorT<Scalar, Index>` (and, for mixed precision, a `Value` type) and the kernels
+(`SpmvKernel<Scalar, Index, Value>`, `SimdSpmvKernel<...>`) are templates, the
 four combinations are instantiated explicitly (`Operator.cpp`), and
 `Operator` remains the fp64/int32 alias. Because the registry creates a kernel
 by name before the point's configuration is known, what it registers is a
@@ -117,13 +117,25 @@ inside the kernel, untimed, against that kernel's own single-vector path on the
 same operator (on the operator's own numbering, so a reordered point is covered
 too).
 
-Mixed precision is the next thing that does not fit a single scalar type. When
-it arrives, the extension point is an *arithmetic policy* (`storage_t` /
-`compute_t` / `accum_t` / `slices`) rather than another scalar. Ozaki splitting
-is not a scalar: it is fp64 storage, lower-precision products and a slice count.
-Modelling it as a scalar type forces every kernel to fork; modelling it as a
-policy keeps one kernel body and lets the cost model count `slices²` products
-honestly. `Arith` and `Scalar` here are the storage width only.
+Mixed precision (`arith: mixed`) is what did not fit a single scalar type: the matrix
+values in float, `x`, `y` and the sums in double. It is a third type parameter, the
+type of the matrix **values**, next to the scalar of the vectors (and so of the
+accumulation) and the index: `OperatorT<Scalar, Index, Value = Scalar>`, and the kernels
+likewise. The kernels' loops multiply a float value by a double `x` and accumulate in
+double without being written differently; the SIMD kernels convert a SIMD block of values
+to the vectors' precision when they load it (`load_values`). The dispatch is a small
+factory per kernel, one `make<S, I, V>()` for the three precisions, which avoids a
+template-template parameter with defaults that older compilers reject. The cost model
+counts the matrix values and the vectors separately (4 and 8 bytes).
+
+KokkosKernels accepts a float matrix with double vectors for its CSR, ELLPACK and rank-1
+BSR SpMV (checked by running them against an fp64 reference), but not for its BSR SpMM:
+its block GEMM instantiates one value type. That combination is refused with the reason.
+
+Ozaki splitting, still planned, is not a scalar either: it is fp64 storage,
+lower-precision products and a slice count. The next step there is an *arithmetic policy*
+(`storage_t` / `compute_t` / `accum_t` / `slices`) rather than another type parameter, so
+that the cost model can count `slices²` products honestly.
 
 ## Setup is measured, and reported separately
 

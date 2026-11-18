@@ -28,10 +28,10 @@ struct Point {
   IndexType index;
 };
 
-const Point kPoints[] = {{Arith::Fp64, IndexType::Int32},
-                         {Arith::Fp64, IndexType::Int64},
-                         {Arith::Fp32, IndexType::Int32},
-                         {Arith::Fp32, IndexType::Int64}};
+const Point kPoints[] = {
+    {Arith::Fp64, IndexType::Int32},  {Arith::Fp64, IndexType::Int64},
+    {Arith::Fp32, IndexType::Int32},  {Arith::Fp32, IndexType::Int64},
+    {Arith::Mixed, IndexType::Int32}, {Arith::Mixed, IndexType::Int64}};
 
 std::unique_ptr<slako::Kernel> run_point(const char* name, slako::RunContext ctx) {
   auto k = slako::KernelRegistry::instance().create(name);
@@ -123,8 +123,9 @@ int main(int argc, char** argv) {
             assert(meta.at("index_type") == slako::to_string(p.index));
             if (std::string(kernel) == "spmv_simd") {
               // Which gather the point used: it changes what the timing means.
+              // Native gather needs double vectors: fp64 and mixed have them.
               assert(meta.at("simd_gather") ==
-                     (p.arith == Arith::Fp64 ? "native" : "emulated"));
+                     (p.arith == Arith::Fp32 ? "emulated" : "native"));
               assert(std::stoi(meta.at("simd_width")) >= 1);
             }
 
@@ -142,10 +143,12 @@ int main(int argc, char** argv) {
       ctx.arith = p.arith;
       ctx.index_type = p.index;
       const auto c = run_point("spmv", ctx)->cost();
+      // Matrix values and vectors can differ in width (mixed: 4 and 8 bytes).
+      const double sa = p.arith == Arith::Fp64 ? 8 : 4;
       const double sv = p.arith == Arith::Fp32 ? 4 : 8;
       const double si = p.index == IndexType::Int64 ? 8 : 4;
       const double expected =
-          m.nnz * (sv + si) + (m.rows + 1) * si + m.rows * sv + m.cols * sv;
+          m.nnz * (sa + si) + (m.rows + 1) * si + m.rows * sv + m.cols * sv;
       assert(std::abs(c.bytes_min - expected) < 1e-9);
       assert(c.bytes_max >= c.bytes_min);
     }
@@ -154,6 +157,12 @@ int main(int argc, char** argv) {
       a.arith = Arith::Fp32;
       b.index_type = IndexType::Int64;
       assert(run_point("spmv", a)->cost().bytes_min < ref_cost.bytes_min);
+      // Mixed: less traffic than fp64 (the matrix values), more than fp32 (the vectors).
+      slako::RunContext mixed = base;
+      mixed.arith = Arith::Mixed;
+      const double mixed_bytes = run_point("spmv", mixed)->cost().bytes_min;
+      assert(mixed_bytes < ref_cost.bytes_min);
+      assert(mixed_bytes > run_point("spmv", a)->cost().bytes_min);
       assert(run_point("spmv", b)->cost().bytes_min > ref_cost.bytes_min);
     }
 
@@ -197,6 +206,8 @@ verify: {enabled: true, reference: {arith: fp64, index_type: int32}, rel_2norm_t
     assert(saw_fp32_int64);
     assert(slako::verify_tolerance(spec, Arith::Fp64) == spec.verify.rel_2norm_tol);
     assert(slako::verify_tolerance(spec, Arith::Fp32) == 1.0e-3);
+    assert(slako::verify_tolerance(spec, Arith::Mixed) ==
+           1.0e-3);  // rounded matrix values
     // Never tighter than the fp64 bound, whatever the user wrote.
     auto tight = spec;
     tight.verify.rel_2norm_tol = 1e-2;

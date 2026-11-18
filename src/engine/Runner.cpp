@@ -113,7 +113,7 @@ E parse_axis(const std::map<std::string, std::string>& cfg, const char* key, E f
 // either bound, so the verification stays meaningful.
 double verify_tolerance(const ExperimentSpec& spec, Arith point) {
   const auto ref = spec.verify.reference.find("arith");
-  const bool fp32 = point == Arith::Fp32 ||
+  const bool fp32 = point != Arith::Fp64 ||
                     (ref != spec.verify.reference.end() && ref->second == "fp32");
   return fp32 ? std::max(spec.verify.rel_2norm_tol, spec.verify.rel_2norm_tol_fp32)
               : spec.verify.rel_2norm_tol;

@@ -8,6 +8,14 @@ compatible bumps its schema, not just the release number.
 ## Unreleased
 
 **Added**
+- `arith: mixed`: the matrix values stored in float, `x`, `y` and the sums in double. An
+  SpMV mostly reads the matrix, so this cuts most of fp64's traffic while rounding only
+  the matrix entries, once; unlike fp32 it keeps the vectors and the accumulation at full
+  precision. On every kernel and format; the cost model counts 4 bytes per matrix value
+  and 8 per vector entry. The one combination refused is KokkosKernels' BSR SpMM (several
+  vectors), whose block GEMM cannot mix types. Verified against fp64 with the fp32
+  tolerance. The matrix type is a third template parameter (`Value`), the kernels are
+  dispatched through a factory per kernel, and the SIMD kernels convert values on load.
 - Three generated matrix families that push the sparse formats in opposite directions:
   `stencil` (a regular 3D/2D/1D grid, face or box, 7 to 27 entries a row), `rmat` (a
   power-law graph with hubs and empty rows) and `block_random` (dense blocks at random

@@ -38,11 +38,11 @@ class MultiVectorPath {
 // same whatever the sweep. Y is zero-initialised. When the operator is also
 // symmetrically reordered, x() and y() are the permuted copies the kernel works
 // on, and result() maps column 0 back to the natural numbering.
-template <class Scalar, class Index, class Layout>
+template <class Scalar, class Index, class Layout, class Value = Scalar>
 class MultiVectorBuffers {
  public:
   using exec_space = Kokkos::DefaultExecutionSpace;
-  using op_t = OperatorT<Scalar, Index>;
+  using op_t = OperatorT<Scalar, Index, Value>;
   using vec_t = typename op_t::vec_t;
   using mv_t = Kokkos::View<Scalar**, Layout, exec_space>;
 

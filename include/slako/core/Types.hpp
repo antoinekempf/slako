@@ -38,8 +38,14 @@ struct SellParams {
   int sigma = 1;
 };
 
-// Width of the stored matrix values and of x and y.
-enum class Arith { Fp64, Fp32 };
+// Precision of the stored matrix values and of the vectors:
+//   Fp64   everything in double
+//   Fp32   everything in float: values, x, y and the accumulation
+//   Mixed  the matrix values in float, x, y and the accumulation in double. The matrix
+//          is what an SpMV mostly reads, so this cuts most of the traffic of fp64 while
+//          keeping the vectors and the sums as accurate as fp64 (only the matrix entries
+//          are rounded, once).
+enum class Arith { Fp64, Fp32, Mixed };
 
 // Width of the column indices AND of the row offsets (one axis for both, so a
 // point is either "32-bit indices" or "64-bit indices").

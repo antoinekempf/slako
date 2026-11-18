@@ -18,7 +18,7 @@ specific to it: any MatrixMarket operator works.
 | Axis | Now | Planned |
 |---|---|---|
 | format | CSR, BSR, ELLPACK, SELL-C-sigma | hybrid |
-| arithmetic | fp64, fp32 | mixed fp32/fp64, Ozaki splitting |
+| arithmetic | fp64, fp32, mixed (fp32 matrix, fp64 vectors) | Ozaki splitting |
 | index width | int32, int64 | |
 | ordering | natural, RCM, random, degree (all on the graph of blocks for BSR) | nested dissection |
 | kernel | SpMV, SpMM (several right-hand sides) | SpGEMM, CG, preconditioners |

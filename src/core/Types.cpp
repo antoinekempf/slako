@@ -21,8 +21,8 @@ const std::map<Format, std::string>& table() {
 
 template <>
 const std::map<Arith, std::string>& table() {
-  static const std::map<Arith, std::string> t{{Arith::Fp64, "fp64"},
-                                              {Arith::Fp32, "fp32"}};
+  static const std::map<Arith, std::string> t{
+      {Arith::Fp64, "fp64"}, {Arith::Fp32, "fp32"}, {Arith::Mixed, "mixed"}};
   return t;
 }
 

@@ -10,22 +10,32 @@
 namespace slako {
 
 // `arith` and `index_type` are sweep axes, but KokkosKernels' types carry them
-// at compile time. A kernel that supports them is written as a template
-// `Impl<Scalar, Index>`; the registry only knows a Kernel by name and creates it
-// before the point's configuration is known, so what it registers is this
-// dispatcher. Its setup() picks the instantiation from the RunContext and
-// everything else forwards. The cost is one extra virtual call per run(),
-// around a full SpMV: unmeasurable, as for the format branch in Operator.
+// at compile time. A kernel that supports them is written as a template on the
+// vector scalar, the index and the value type; the registry only knows a Kernel by
+// name and creates it before the point's configuration is known, so what it
+// registers is this dispatcher. Its setup() picks the instantiation from the RunContext
+// and everything else forwards. The cost is one extra virtual call per run(), around a
+// full SpMV: unmeasurable, as for the format branch in Operator.
 using TypedKernelFactory = std::unique_ptr<Kernel> (*)(Arith, IndexType);
 
-template <template <class, class> class Impl>
+// `Factory` is a small struct with `template <class S, class I, class V> static
+// std::unique_ptr<Kernel> make()`: S the type of the vectors and of the accumulation, I
+// the index type, V the type of the matrix values. The three precisions are (double,
+// double), (float, float) and, for mixed, vectors in double over values in float.
+template <class Factory>
 std::unique_ptr<Kernel> make_typed_kernel(Arith a, IndexType i) {
-  auto with_scalar = [i]<class S>() -> std::unique_ptr<Kernel> {
-    if (i == IndexType::Int64) return std::make_unique<Impl<S, std::int64_t>>();
-    return std::make_unique<Impl<S, std::int32_t>>();
+  auto with_types = [i]<class S, class V>() -> std::unique_ptr<Kernel> {
+    if (i == IndexType::Int64) return Factory::template make<S, std::int64_t, V>();
+    return Factory::template make<S, std::int32_t, V>();
   };
-  if (a == Arith::Fp32) return with_scalar.template operator()<float>();
-  return with_scalar.template operator()<double>();
+  switch (a) {
+    case Arith::Fp32:
+      return with_types.template operator()<float, float>();
+    case Arith::Mixed:
+      return with_types.template operator()<double, float>();
+    default:
+      return with_types.template operator()<double, double>();
+  }
 }
 
 class TypeDispatchedKernel final : public Kernel {

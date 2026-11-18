@@ -1,7 +1,9 @@
 # Value width and index width, one axis at a time and together.
 #
 # What a CSR or BSR SpMV reads per nonzero is a value and (CSR) a column index:
-# fp32 halves the first, 32-bit indices halve the second. This experiment moves
+# fp32 halves the first, 32-bit indices halve the second. `mixed` stores the values in
+# float but keeps `x`, `y` and the sums in double: the traffic of the matrix, which is
+# what an SpMV mostly reads, at the precision of the vectors. This experiment moves
 # `arith` and `index_type` on the same matrix and the same machine so the
 # bandwidth model (`bytes_min`, `bytes_max`) and the measured time can be set
 # against each other.
@@ -15,8 +17,8 @@ schema: slako/experiment/v1
 name: precision_and_index_width
 
 description: >
-  fp64 versus fp32 values, and 32-bit versus 64-bit indices, for CSR and BSR
-  SpMV on a DG-Q2 operator.
+  fp64, fp32 and mixed (fp32 matrix, fp64 vectors) precision, and 32-bit versus
+  64-bit indices, for CSR and BSR SpMV on a DG-Q2 operator.
 
 matrices:
   - id: gen_q2_16
@@ -32,7 +34,7 @@ axes:
   # useful data, only the metadata around it.
   block_size: [1, 3, 9]
   spmv_algorithm: [default]
-  arith: [fp64, fp32]
+  arith: [fp64, fp32, mixed]
   index_type: [int32, int64]
   reorder: [natural]
 

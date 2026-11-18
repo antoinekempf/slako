@@ -1,6 +1,7 @@
 # One test per line, in alphabetical order: branches that each add a test then touch
 # different lines and merge without conflicts (on a single line they all collided).
 set(SLAKO_TESTS
+  adaptive
   arith_index
   bandwidth
   core

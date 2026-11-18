@@ -26,6 +26,11 @@ namespace slako {
 struct DerivedMetrics {
   double time_s = 0, gflops = 0, gbps_min = 0, gbps_max = 0, rel_mad = 0;
   double read_bw_fraction_lo = 0, read_bw_fraction_hi = 0;  // 0: no ceiling in the record
+  // 95% confidence interval of the median time (order statistics, no assumption on the
+  // distribution), its half-width as a fraction of the median, and the coverage it really
+  // has (below 0.95 only with fewer than six samples). 0 with fewer than two samples.
+  double time_ci95_lo_s = 0, time_ci95_hi_s = 0, ci95_rel_halfwidth = 0,
+         ci95_coverage = 0;
   static DerivedMetrics from(const RunRecord&, const std::string& statistic);
 };
 

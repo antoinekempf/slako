@@ -8,6 +8,15 @@ compatible bumps its schema, not just the release number.
 ## Unreleased
 
 **Added**
+- A 95% confidence interval of the median time in every record (`derived.time_ci95_lo_s`,
+  `_hi_s`, `ci95_rel_halfwidth`, `ci95_coverage`, and a `ci95%` console column): the
+  interval between two order statistics, which assumes nothing about the skewed
+  distribution of the times and whose coverage is exact (checked empirically on an
+  exponential distribution). With fewer than six samples it says it is short of 95%.
+- `measure.target_ci` and `measure.max_repetitions`: keep measuring past `repetitions`
+  until the median is known to a chosen fraction (`0.02` for +-2%), or until the maximum
+  or the timeout. `notes.stop_reason` records which one ended the measurement. Off by
+  default: nothing changes unless an experiment asks.
 - A memory-bandwidth ceiling, measured at the start of every run at the run's thread
   count and recorded in every point (`bandwidth`: `read_gbps`, `triad_gbps` as STREAM
   counts it, the array size and the threads), with `derived.read_bw_fraction_lo/hi`,

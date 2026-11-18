@@ -58,7 +58,7 @@ df = df.sort_values("provenance.timestamp_utc").drop_duplicates(
 | `cost` | analytic work for one SpMV: see "Conventions" |
 | `timing.samples_s` | **one sample per repetition**, never a total divided by N. Re-derive any statistic you prefer from them |
 | `timing.setup_time_s` | conversion, handle creation, allocation, reordering: untimed by contract, reported so you can apply your own amortization |
-| `derived` | computed in exactly one place (`DerivedMetrics`), from the samples and `cost`: `time_s` is the median (or min), `gflops = flops / time_s`, `gbps_min/max = bytes_min/max / time_s`, `rel_mad = MAD / median`; with a `bandwidth` block also `read_bw_fraction_lo/hi`, the two GB/s over the machine's measured read bandwidth |
+| `derived` | computed in exactly one place (`DerivedMetrics`), from the samples and `cost`: `time_s` is the median (or min), `gflops = flops / time_s`, `gbps_min/max = bytes_min/max / time_s`, `rel_mad = MAD / median`, `time_ci95_lo_s` / `time_ci95_hi_s` / `ci95_rel_halfwidth` / `ci95_coverage` (the 95% confidence interval of the median time, see below); with a `bandwidth` block also `read_bw_fraction_lo/hi`, the two GB/s over the machine's measured read bandwidth |
 | `bandwidth` | the memory-bandwidth ceiling of the machine at this thread count, measured once at the start of the run (absent if `measure.bandwidth` is off): see below |
 | `verification` | relative 2-norm against the sweep's reference point (see `docs/EXPERIMENTS.md`). `performed: false` if verification was off or the kernel has no vector output |
 | `provenance` | everything needed to reproduce the number: see below |
@@ -80,6 +80,20 @@ df = df.sort_values("provenance.timestamp_utc").drop_duplicates(
 | `reorder_seed` | when `reorder` is `random` | seed of the random permutation |
 | `profile_bandwidth_reordered` | when `reorder` is not `natural` | profile bandwidth after reordering, to compare with `matrix_stats.profile_bandwidth` |
 | `truncated` | any | the point hit `timeout_s` and has fewer repetitions than requested |
+
+### The confidence interval of the median
+
+`derived.time_ci95_lo_s` and `_hi_s` bound the median time with 95% confidence;
+`ci95_rel_halfwidth` is half their width over the median (the `ci95%` column of the
+console table), and `ci95_coverage` the coverage the interval really has. It is the
+interval between two order statistics, `x(l)` and `x(n+1-l)`, with `l` the largest rank
+whose binomial tail `P(Bin(n, 1/2) <= l-1)` is at most 2.5%: it assumes nothing about the
+distribution of the times, and its coverage is exact, not approximate. With fewer than six
+samples even `[min, max]` is short of 95% (five give 93.75%): `ci95_coverage` then says so
+and the table marks the row with `*`. It is the interval of the **median**, not of the
+statistic `measure.statistic: min` reports; `rel_mad` remains the spread of the samples.
+`notes.stop_reason` says what ended the measurement (`repetitions`, `target_ci`,
+`max_repetitions`, `timeout`): see "How many repetitions" in `EXPERIMENTS.md`.
 
 ### `bandwidth`
 

@@ -75,6 +75,8 @@ measure:
   order: shuffled                # shuffled (default) or sequential: see "Order and rounds"
   order_seed: 20260825           # seed of the shuffle
   rounds: 1                      # run the whole sweep this many times, each in its own order
+  target_ci: 0.0                 # keep measuring until the 95% CI of the median is this tight (0.02 = +-2%); 0 = off
+  max_repetitions: 1000          # ...but no more samples than this (only when target_ci is set)
   bandwidth: true                # measure the machine's memory-bandwidth ceiling first (~1 s)
   bandwidth_array_mib: 0         # size of each array in MiB; 0 picks it from the cache size
 
@@ -200,6 +202,24 @@ to optimal. Use `fem_unstructured` for that.
   cache.** `rcm_reordering.yaml` is sized for a laptop; see its header.
 - `repetitions` is a minimum and `min_time_s` another: both must be satisfied,
   so a very fast kernel still gets enough time and a slow one enough samples.
+
+### How many repetitions
+
+`repetitions` is a minimum, and so is `min_time_s`; both must be met. By default that
+is also the maximum: every point gets the same count, whether it settled after five
+or is still moving after fifty. `target_ci: 0.02` changes the question: **measure until
+the median is known to +-2%**. After the minimum the measurement goes on until the 95%
+confidence interval of the median (see "derived" in `RESULTS.md`) has a half-width of at
+most that fraction of the median, or `max_repetitions` samples were taken, or
+`timeout_s` ran out. A stable point stops early and costs little; a noisy one gets the
+samples it needs, and if it never settles the record says so (`notes.stop_reason`:
+`repetitions`, `target_ci`, `max_repetitions` or `timeout`) instead of passing a wide
+interval off as a measurement.
+
+The interval assumes nothing about the distribution of the times, which are skewed and
+have outliers: it is the interval between two order statistics, whose coverage is
+exact. At least six samples are needed to reach 95% (five give 93.75%, and the console
+table marks such a row `*`), so a `target_ci` is not met before that.
 
 ### Order and rounds
 

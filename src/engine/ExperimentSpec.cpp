@@ -159,7 +159,7 @@ ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
     only_keys(m,
               {"warmup", "repetitions", "min_time_s", "timeout_s", "statistic",
                "flush_cache", "order", "order_seed", "rounds", "bandwidth",
-               "bandwidth_array_mib", "target_ci", "max_repetitions"},
+               "bandwidth_array_mib", "target_ci", "max_repetitions", "batch"},
               "measure");
     if (m["warmup"]) s.measure.warmup = m["warmup"].as<int>();
     if (m["repetitions"]) s.measure.repetitions = m["repetitions"].as<int>();
@@ -170,6 +170,18 @@ ExperimentSpec ExperimentSpec::from_string(const std::string& text) {
     if (m["order"]) s.measure.order = scalar(m["order"], "measure.order");
     if (m["order_seed"]) s.measure.order_seed = m["order_seed"].as<std::uint64_t>();
     if (m["rounds"]) s.measure.rounds = m["rounds"].as<int>();
+    if (m["batch"]) {
+      const std::string v = scalar(m["batch"], "measure.batch");
+      if (v == "auto") {
+        s.measure.batch = 0;
+      } else {
+        try {
+          s.measure.batch = std::stoi(v);
+        } catch (...) {
+          fail("measure.batch must be a positive integer or 'auto' (got '" + v + "')");
+        }
+      }
+    }
     if (m["target_ci"]) s.measure.target_ci = m["target_ci"].as<double>();
     if (m["max_repetitions"]) s.measure.max_repetitions = m["max_repetitions"].as<int>();
     if (m["bandwidth"]) s.measure.bandwidth = m["bandwidth"].as<bool>();
@@ -250,6 +262,11 @@ void ExperimentSpec::validate() const {
   if (measure.order != "sequential" && measure.order != "shuffled")
     fail("measure.order must be 'sequential' or 'shuffled'");
   if (measure.rounds < 1) fail("measure.rounds must be >= 1");
+  if (measure.batch < 0) fail("measure.batch must be a positive integer or 'auto'");
+  if (measure.batch != 1 && measure.flush_cache)
+    fail(
+        "measure.batch cannot be combined with measure.flush_cache (it acts between "
+        "runs)");
   if (!(measure.target_ci >= 0.0 && measure.target_ci < 1.0))
     fail("measure.target_ci must be in [0, 1) (0 turns it off)");
   if (measure.target_ci > 0.0 && measure.max_repetitions < measure.repetitions)

@@ -61,6 +61,12 @@ struct ExperimentSpec {
     // a second) and record it with the fraction of it each point reaches. Size of
     // each array in MiB; 0 picks it from the cache size.
     bool bandwidth = true;
+    // Back-to-back runs timed together, each sample being their time over this count. 1
+    // (the default) times every run alone. For a kernel of a few microseconds the timer
+    // read and the fence are a visible part of a sample: a larger count amortises them,
+    // and 0 (`auto` in the YAML) picks the count, per point, that keeps them under 2%.
+    // Cannot be combined with flush_cache, which acts between runs.
+    int batch = 1;
     // Keep measuring past `repetitions` until the 95% confidence interval of the median
     // is this tight, as a fraction of the median (0.02: the median is known to +-2%),
     // or until max_repetitions or timeout_s. 0 (the default) measures exactly

@@ -20,6 +20,9 @@ DerivedMetrics DerivedMetrics::from(const RunRecord& r, const std::string& stati
   d.gbps_min = r.cost.bytes_min / d.time_s / 1e9;
   d.gbps_max = r.cost.bytes_max / d.time_s / 1e9;
   d.rel_mad = r.samples.mad() / r.samples.median();
+  if (r.timer_overhead_s > 0.0)
+    d.timer_overhead_fraction =
+        r.timer_overhead_s / (static_cast<double>(r.batch) * d.time_s);
   const auto ci = r.samples.median_interval(0.95);
   if (ci.coverage > 0.0) {
     d.time_ci95_lo_s = ci.lo;
@@ -92,8 +95,17 @@ class ConsoleReporter final : public Reporter {
          << (d.ci95_coverage < 0.95 ? "*" : "");
       ci = os.str();
     }
+    // A trailing `!` when the timing itself is a visible part of the sample (over 5%):
+    // the point is too short for its time to be taken at face value.
+    std::string time_text;
+    {
+      std::ostringstream os;
+      os << std::fixed << std::setprecision(3) << d.time_s * 1e3
+         << (d.timer_overhead_fraction > 0.05 ? "!" : "");
+      time_text = os.str();
+    }
     os_ << std::setw(18) << cfg("spmv_algorithm") << std::right << std::fixed
-        << std::setprecision(3) << std::setw(11) << d.time_s * 1e3 << std::setprecision(2)
+        << std::setprecision(3) << std::setw(11) << time_text << std::setprecision(2)
         << std::setw(10) << d.gflops << std::setw(10) << d.gbps_min << std::setw(10)
         << d.gbps_max << std::setw(9) << bw << std::setw(8) << ci << std::setprecision(1)
         << std::setw(8) << d.rel_mad * 100 << "%" << std::setw(8)
@@ -139,6 +151,8 @@ nlohmann::json to_json(const RunRecord& r, const std::string& statistic) {
   j["timing"] = {{"statistic", statistic},
                  {"repetitions", r.samples.n()},
                  {"setup_time_s", r.setup_time_s},
+                 {"batch", r.batch},
+                 {"timer_overhead_s", r.timer_overhead_s},
                  {"samples_s", r.samples.t}};
 
   j["derived"] = {{"time_s", d.time_s},

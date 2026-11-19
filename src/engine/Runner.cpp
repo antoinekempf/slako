@@ -11,6 +11,7 @@
 #include <Kokkos_Core.hpp>
 
 #include <slako/core/Environment.hpp>
+#include <slako/core/TimerOverhead.hpp>
 
 namespace slako {
 
@@ -205,6 +206,25 @@ RunRecord Runner::execute_one(const RunSpec& rs, const result_view_t& reference)
     for (int i = 0; i < spec_.measure.warmup; ++i) kernel->warmup();
     Kokkos::fence();
 
+    // One sample times `batch` back-to-back runs and divides: for a kernel of a few
+    // microseconds the timer read and the fence would otherwise be a visible part of
+    // every sample. `auto` picks the count, per point, from one short timing of the
+    // kernel, so that they are at most 2% of a sample. The runs are not fenced between:
+    // only the last one is.
+    int batch = spec_.measure.flush_cache ? 1 : spec_.measure.batch;
+    if (batch == 0) {
+      double single = 1e300;
+      for (int i = 0; i < 3; ++i) {
+        Kokkos::Timer probe;
+        kernel->run();
+        Kokkos::fence();
+        single = std::min(single, probe.seconds());
+      }
+      batch = choose_batch(single, timer_overhead_);
+    }
+    rec.batch = batch;
+    rec.notes["batch"] = std::to_string(batch);
+
     // Both conditions must be met: `repetitions` guards statistical validity,
     // `min_time_s` guards against a kernel so fast that timer resolution
     // dominates. Whichever binds, binds.
@@ -234,9 +254,9 @@ RunRecord Runner::execute_one(const RunSpec& rs, const result_view_t& reference)
       }
       if (spec_.measure.flush_cache) flush_cache();
       Kokkos::Timer t;
-      kernel->run();
+      for (int b = 0; b < batch; ++b) kernel->run();
       Kokkos::fence();
-      rec.samples.add(t.seconds());
+      rec.samples.add(t.seconds() / batch);
       ++rep;
       // Checked at growing intervals: sorting the samples at every repetition would
       // cost more than it saves on a long measurement.
@@ -253,6 +273,15 @@ RunRecord Runner::execute_one(const RunSpec& rs, const result_view_t& reference)
       }
     }
     rec.notes["stop_reason"] = stop_reason;
+
+    // A sample whose time is not much more than the cost of timing it says little about
+    // the kernel: say so in the record (the driver counts them), not only in the numbers.
+    rec.timer_overhead_s = timer_overhead_;
+    if (!rec.samples.empty() && timer_overhead_ > 0.0) {
+      const double sample = rec.samples.median() * rec.batch;
+      if (sample > 0.0 && timer_overhead_ / sample > 0.05)
+        rec.notes["short_kernel"] = "true";
+    }
 
     rec.environment = environment_during(env_before, sample_environment());
 
@@ -316,6 +345,11 @@ void Runner::run(const std::vector<RunSpec>& sweep) {
     bandwidth_ = measure_bandwidth(
         static_cast<std::size_t>(spec_.measure.bandwidth_array_mib) << 20);
 
+  // What timing a run costs by itself (a timer read and a fence), measured once on the
+  // idle machine: recorded with every point, to say how much of a short kernel's time it
+  // is.
+  timer_overhead_ = measure_timer_overhead();
+
   const int rounds = spec_.measure.rounds;
   const std::size_t total = sweep.size() * static_cast<std::size_t>(rounds);
   std::size_t done = 0;
@@ -339,6 +373,7 @@ void Runner::run(const std::vector<RunSpec>& sweep) {
             sweep[i], ref == references.end() ? result_view_t() : ref->second);
         rec.round = round + round_offset;
         if (bandwidth_.measured()) rec.bandwidth = bandwidth_.as_map();
+        rec.timer_overhead_s = timer_overhead_;
         rec.sweep_elapsed_s = sweep_clock.seconds();
         rec.timestamp_utc = utc_now_iso();
         // Streamed immediately: a job killed mid-sweep keeps every completed point.

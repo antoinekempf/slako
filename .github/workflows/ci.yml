@@ -35,8 +35,24 @@ jobs:
           # differ in the default execution space only.
           - backend: openmp
             kokkos_flags: -DKokkos_ENABLE_OPENMP=ON -DKokkos_ENABLE_SERIAL=ON
+          # The two jobs above build Kokkos for no architecture: simd_width is 1 and the
+          # hand-rolled SIMD kernels (spmv_simd, spmv_sell_simd) run, correctly, as scalar
+          # code. This one builds for AVX2, where a double vector is 4 lanes and a float
+          # one 8, so the vector paths (the lane-wise gather, the index types paired with
+          # the value type) are compiled AND run. The test simd_expected fails the job if
+          # the build did not get that width. Correctness only: a shared runner times
+          # nothing worth keeping.
+          - backend: openmp-avx2
+            kokkos_flags: -DKokkos_ENABLE_OPENMP=ON -DKokkos_ENABLE_SERIAL=ON -DKokkos_ARCH_AVX2=ON
+            expect_simd_width: 4
     steps:
       - uses: actions/checkout@v4
+
+      # A runner without AVX2 would fail on an illegal instruction, far from its cause.
+      - name: Check the runner has AVX2
+        if: matrix.expect_simd_width != ''
+        run: |
+          grep -m1 -o -w avx2 /proc/cpuinfo || { echo "this runner has no AVX2"; exit 1; }
 
       - name: Set Kokkos install prefix
         run: echo "KOKKOS_PREFIX=$HOME/kokkos-install-${{ matrix.backend }}" >> "$GITHUB_ENV"
@@ -116,6 +132,7 @@ jobs:
             cmake -S . -B build \
               -DCMAKE_BUILD_TYPE=RelWithDebInfo \
               -DCMAKE_PREFIX_PATH="$KOKKOS_PREFIX" \
+              -DSLAKO_EXPECT_SIMD_WIDTH="${{ matrix.expect_simd_width }}" \
               -DFETCHCONTENT_BASE_DIR="$HOME/fetchcontent" && exit 0
             echo "configure failed (attempt $attempt/3), retrying in 20 s"
             sleep 20
@@ -127,6 +144,10 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build --output-on-failure
+
+      # The SIMD width the build got, in the log, so a green job shows what it ran on.
+      - name: Report the SIMD width
+        run: ./build/tests/test_simd_expected
 
       - name: Smoke-run the engine
         run: |

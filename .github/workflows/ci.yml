@@ -37,13 +37,15 @@ jobs:
             kokkos_flags: -DKokkos_ENABLE_OPENMP=ON -DKokkos_ENABLE_SERIAL=ON
           # The two jobs above build Kokkos for no architecture: simd_width is 1 and the
           # hand-rolled SIMD kernels (spmv_simd, spmv_sell_simd) run, correctly, as scalar
-          # code. This one builds for AVX2, where a double vector is 4 lanes and a float
+          # code. This one builds for Haswell (Kokkos has no AVX2 option of its own: AVX2 comes
+          # with HSW and the newer Intel/AMD architectures, and an unknown -DKokkos_ARCH_*
+          # is ignored without a word), where a double vector is 4 lanes and a float
           # one 8, so the vector paths (the lane-wise gather, the index types paired with
           # the value type) are compiled AND run. The test simd_expected fails the job if
           # the build did not get that width. Correctness only: a shared runner times
           # nothing worth keeping.
           - backend: openmp-avx2
-            kokkos_flags: -DKokkos_ENABLE_OPENMP=ON -DKokkos_ENABLE_SERIAL=ON -DKokkos_ARCH_AVX2=ON
+            kokkos_flags: -DKokkos_ENABLE_OPENMP=ON -DKokkos_ENABLE_SERIAL=ON -DKokkos_ARCH_HSW=ON
             expect_simd_width: 4
             cpu_flag: avx2
           # The same on ARM, where Kokkos' SIMD is NEON: a double vector is 2 lanes. This is

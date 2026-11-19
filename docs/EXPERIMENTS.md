@@ -78,6 +78,7 @@ measure:
   rounds: 1                      # run the whole sweep this many times, each in its own order
   target_ci: 0.0                 # keep measuring until the 95% CI of the median is this tight (0.02 = +-2%); 0 = off
   max_repetitions: 1000          # ...but no more samples than this (only when target_ci is set)
+  batch: 1                       # runs timed together per sample; `auto` keeps the timing under 2% of a sample
   bandwidth: true                # measure the machine's memory-bandwidth ceiling first (~1 s)
   bandwidth_array_mib: 0         # size of each array in MiB; 0 picks it from the cache size
 
@@ -224,6 +225,22 @@ The interval assumes nothing about the distribution of the times, which are skew
 have outliers: it is the interval between two order statistics, whose coverage is
 exact. At least six samples are needed to reach 95% (five give 93.75%, and the console
 table marks such a row `*`), so a `target_ci` is not met before that.
+
+### Very short kernels: `batch`
+
+Every sample is a timer read around `run()` and a fence. For a kernel of a few microseconds that
+cost (about a tenth of a microsecond on a laptop, more on a loaded or virtualised machine) is a
+visible part of the sample, and a cache-resident point looks slower than it is. The run measures
+it once, on the idle machine (`timing.timer_overhead_s`), and a point whose sample is over 5% of
+it is marked `short_kernel` in the record and `!` after its time in the table, with a warning at
+the end of the run.
+
+`batch: N` times `N` back-to-back runs per sample and divides, amortising the cost; `batch:
+auto` picks `N` per point from a short timing of the kernel so that it is at most 2% (up to
+1000). The runs inside a sample are not fenced between, only the last one, and a sample is the
+mean of its `N` runs: the confidence interval and `rel_mad` are over those means. It cannot be
+combined with `flush_cache`, which acts between runs. The better fix is a larger matrix: a point
+this short is not in the memory regime anyway.
 
 ### Order and rounds
 

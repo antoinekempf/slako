@@ -27,6 +27,7 @@ set(SLAKO_TESTS
   spmv_simd
   sweep_order
   threads
+  timer
   types
   verification
 )

@@ -15,8 +15,10 @@ namespace slako {
 //   gbps_min = cost.bytes_min / time / 1e9    perfect reuse of x
 //   gbps_max = cost.bytes_max / time / 1e9    no reuse of x
 //   rel_mad  = mad / median                   stability, not an error bar
+//   timer_overhead_fraction = timer_overhead / (batch * time): the share of a sample
+//                             that is the cost of timing it
 //   read_bw_fraction_lo/hi = gbps_min/max / the machine's measured read bandwidth
-//                                              (only if the record carries one)
+//                             (only if the record carries one)
 //
 // A fraction above 1 means the data came from cache, not from memory: compare
 // `working_set_bytes` with `llc_bytes` before reading it as a bandwidth.
@@ -31,6 +33,11 @@ struct DerivedMetrics {
   // has (below 0.95 only with fewer than six samples). 0 with fewer than two samples.
   double time_ci95_lo_s = 0, time_ci95_hi_s = 0, ci95_rel_halfwidth = 0,
          ci95_coverage = 0;
+  // The cost of a timer read and a fence over the time of the sample it is part of (batch
+  // runs): the share of the measurement that is the measuring. Above a few percent the
+  // point is too short for its time to be taken at face value. 0 if the record has no
+  // overhead.
+  double timer_overhead_fraction = 0;
   static DerivedMetrics from(const RunRecord&, const std::string& statistic);
 };
 

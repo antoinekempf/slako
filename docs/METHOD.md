@@ -18,6 +18,7 @@ those things and records them; this guide is the order in which to look.
 | A thread count always runs at the same moment | `--thread-rounds` visits the counts in a random order per pass | `strong_scaling` |
 | GB/s with nothing to compare to | The machine's memory-bandwidth ceiling, measured at the run's thread count | `bandwidth`, `derived.read_bw_fraction_*`, the `bw%` column |
 | A fixed repetition count: too many for stable points, too few for noisy ones | A 95% confidence interval of the median, and `target_ci` to measure until it is tight | `derived.time_ci95_*`, `ci95%`, `notes.stop_reason` |
+| A kernel so short that timing it is part of what is timed | The cost of a timer read and a fence, measured and compared with every sample; `batch` to amortise it | `notes.short_kernel`, `!` in the table, `timing.timer_overhead_s` |
 | A fast wrong kernel | Every point verified against a reference; a wrong size fails the point | `verification.passed`, `ok` |
 | Padding hiding in a format | Padding counted as traffic, never as work | `fill_ratio`, `stored_values`, `bytes_min/max` |
 | Results nobody can reproduce | Versions, compiler, flags, machine, SIMD width, threads and placement on every line | `provenance.*`, `notes.simd_width` |
@@ -147,6 +148,8 @@ rounds, not a bare median.
 
 ## Known traps
 
+- **A time marked `!`** is a point so short that the timing is over 5% of it: a cache-resident
+  matrix, usually. Use a bigger one, or `batch: auto`; do not quote it.
 - **A fraction of bandwidth above 100%** is cache, not memory. The matrix is too small.
 - **`gbps_max` is a bound, not a measurement:** it assumes no reuse of `x`. Both bounds are
   always given for that reason; quoting one is picking.

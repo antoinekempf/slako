@@ -8,6 +8,12 @@ compatible bumps its schema, not just the release number.
 ## Unreleased
 
 **Added**
+- The cost of timing a run (a timer read and a fence) is measured once per run, recorded
+  (`timing.timer_overhead_s`) and compared with every sample: a point where it is over 5% is
+  `notes.short_kernel`, marked `!` in the table and counted in a warning at the end of the run.
+  `measure.batch` times several back-to-back runs per sample to amortise it, and `batch: auto`
+  picks the count per point so the timing is at most 2% of a sample. Off by default: one run
+  per sample, as before.
 - `arith: mixed`: the matrix values stored in float, `x`, `y` and the sums in double. An
   SpMV mostly reads the matrix, so this cuts most of fp64's traffic while rounding only
   the matrix entries, once; unlike fp32 it keeps the vectors and the accumulation at full

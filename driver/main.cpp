@@ -274,9 +274,11 @@ int main(int argc, char** argv) {
         // The clock probe rates read around every point, for the verdict on how
         // steady the machine's speed was over the whole sweep.
         std::vector<double> probe_rates;
+        int short_points = 0;  // points whose time is mostly the cost of timing them
         slako::Runner runner(spec, [&](const slako::RunRecord& r) {
           jsonl->write(r);
           console->write(r);
+          if (r.notes.count("short_kernel")) ++short_points;
           for (const char* key : {"clock_probe_before", "clock_probe_after"}) {
             const auto it = r.environment.find(key);
             if (it == r.environment.end()) continue;
@@ -297,6 +299,12 @@ int main(int argc, char** argv) {
         }
         jsonl->finish();
         console->finish();
+        if (short_points > 0)
+          std::cerr
+              << "[slako] warning: " << short_points
+              << " point(s) ran so briefly that timing them is a visible part of "
+                 "their time (marked `!` in the table; `short_kernel` in the record): "
+                 "use a larger matrix or measure.batch: auto\n";
         const std::string steady = slako::steadiness_warning(probe_rates);
         if (!steady.empty()) std::cerr << "[slako] warning: " << steady << '\n';
         rc = 0;

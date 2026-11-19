@@ -49,6 +49,7 @@ class Runner {
 
   const ExperimentSpec& spec_;
   BandwidthCeiling bandwidth_;
+  double timer_overhead_ = 0.0;  // what a timer read and a fence cost, measured at run()
   std::function<void(const RunRecord&)> sink_;
 };
 

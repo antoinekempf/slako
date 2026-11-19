@@ -44,6 +44,11 @@ struct RunRecord {
   // at the start of the run (see core/Bandwidth.hpp): the same for every record of the
   // run. Empty if measure.bandwidth was off.
   std::map<std::string, double> bandwidth;
+  // What a timer read and a fence cost on this machine (measured once per run), and how
+  // many back-to-back runs one sample timed (measure.batch): together they say how much
+  // of a short kernel's time is the measuring itself.
+  double timer_overhead_s = 0.0;
+  int batch = 1;
 
   Cost cost;
   Samples samples;

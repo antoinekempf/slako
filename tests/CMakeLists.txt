@@ -23,6 +23,7 @@ set(SLAKO_TESTS
   schedule
   sell
   sell_simd
+  simd_expected
   spmm
   spmv
   spmv_simd
@@ -33,12 +34,20 @@ set(SLAKO_TESTS
   verification
 )
 
+# A job that builds Kokkos for a vector ISA states how many double lanes it expects; the
+# test simd_expected then fails if the build fell back to scalar (see the test).
+set(SLAKO_EXPECT_SIMD_WIDTH "" CACHE STRING "Expected SIMD lanes of a double; empty: unchecked")
+
 foreach(t IN LISTS SLAKO_TESTS)
   add_executable(test_${t} test_${t}.cpp)
   target_link_libraries(test_${t} PRIVATE slako)
   target_compile_options(test_${t} PRIVATE -UNDEBUG)
   add_test(NAME ${t} COMMAND test_${t})
 endforeach()
+if(NOT SLAKO_EXPECT_SIMD_WIDTH STREQUAL "")
+  target_compile_definitions(test_simd_expected PRIVATE
+    SLAKO_EXPECT_SIMD_WIDTH=${SLAKO_EXPECT_SIMD_WIDTH})
+endif()
 
 # The driver as a process (needs the engine, which the unit tests above do not).
 add_test(NAME driver_threads

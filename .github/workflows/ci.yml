@@ -22,7 +22,7 @@ concurrency:
 jobs:
   cpp:
     name: cpp (${{ matrix.backend }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -35,8 +35,36 @@ jobs:
           # differ in the default execution space only.
           - backend: openmp
             kokkos_flags: -DKokkos_ENABLE_OPENMP=ON -DKokkos_ENABLE_SERIAL=ON
+          # The two jobs above build Kokkos for no architecture: simd_width is 1 and the
+          # hand-rolled SIMD kernels (spmv_simd, spmv_sell_simd) run, correctly, as scalar
+          # code. This one builds for Haswell (Kokkos has no AVX2 option of its own: AVX2 comes
+          # with HSW and the newer Intel/AMD architectures, and an unknown -DKokkos_ARCH_*
+          # is ignored without a word), where a double vector is 4 lanes and a float
+          # one 8, so the vector paths (the lane-wise gather, the index types paired with
+          # the value type) are compiled AND run. The test simd_expected fails the job if
+          # the build did not get that width. Correctness only: a shared runner times
+          # nothing worth keeping.
+          - backend: openmp-avx2
+            kokkos_flags: -DKokkos_ENABLE_OPENMP=ON -DKokkos_ENABLE_SERIAL=ON -DKokkos_ARCH_HSW=ON
+            expect_simd_width: 4
+            cpu_flag: avx2
+          # The same on ARM, where Kokkos' SIMD is NEON: a double vector is 2 lanes. This is
+          # the ISA the project is developed on, and the one the AVX2 job does not cover.
+          - backend: openmp-neon
+            runner: ubuntu-24.04-arm
+            kokkos_flags: -DKokkos_ENABLE_OPENMP=ON -DKokkos_ENABLE_SERIAL=ON -DKokkos_ARCH_ARMV80=ON
+            expect_simd_width: 2
+            cpu_flag: asimd
     steps:
       - uses: actions/checkout@v4
+
+      # A runner without the instructions would fail on an illegal instruction, far from
+      # its cause.
+      - name: Check the runner has ${{ matrix.cpu_flag }}
+        if: matrix.cpu_flag != ''
+        run: |
+          grep -m1 -o -w ${{ matrix.cpu_flag }} /proc/cpuinfo \
+            || { echo "this runner has no ${{ matrix.cpu_flag }}"; exit 1; }
 
       - name: Set Kokkos install prefix
         run: echo "KOKKOS_PREFIX=$HOME/kokkos-install-${{ matrix.backend }}" >> "$GITHUB_ENV"
@@ -116,6 +144,7 @@ jobs:
             cmake -S . -B build \
               -DCMAKE_BUILD_TYPE=RelWithDebInfo \
               -DCMAKE_PREFIX_PATH="$KOKKOS_PREFIX" \
+              -DSLAKO_EXPECT_SIMD_WIDTH="${{ matrix.expect_simd_width }}" \
               -DFETCHCONTENT_BASE_DIR="$HOME/fetchcontent" && exit 0
             echo "configure failed (attempt $attempt/3), retrying in 20 s"
             sleep 20
@@ -127,6 +156,10 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build --output-on-failure
+
+      # The SIMD width the build got, in the log, so a green job shows what it ran on.
+      - name: Report the SIMD width
+        run: ./build/tests/test_simd_expected
 
       - name: Smoke-run the engine
         run: |

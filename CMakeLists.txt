@@ -99,6 +99,7 @@ add_library(slako SHARED
   src/io/DgStructuredSource.cpp
   src/io/Delaunay.cpp
   src/io/FemUnstructuredSource.cpp
+  src/io/SyntheticSources.cpp
   src/io/Permutation.cpp
   src/format/Operator.cpp
   src/kernels/Kernel.cpp

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: CeCILL-B
 #include <slako/format/Operator.hpp>
 
+#include <unistd.h>
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -34,6 +36,44 @@ DeviceView to_device(const char* label, const HostView& src) {
     Kokkos::deep_copy(out, tmp);
   }
   return out;
+}
+
+// How much memory a padded format may take: 80% of the physical memory, or what
+// SLAKO_MAX_STORAGE_BYTES says (a tight value is how the refusal is tested, and a way to
+// leave headroom on a shared machine). A padded format on an irregular matrix can ask for
+// many times the memory of the matrix -- ELLPACK stores every row at the length of the
+// longest -- and a machine that starts swapping is not benchmarking anything.
+std::uint64_t storage_limit_bytes() {
+  if (const char* v = std::getenv("SLAKO_MAX_STORAGE_BYTES")) {
+    try {
+      return std::stoull(v);
+    } catch (...) {
+    }
+  }
+  const long pages = sysconf(_SC_PHYS_PAGES);
+  const long page_size = sysconf(_SC_PAGESIZE);
+  if (pages <= 0 || page_size <= 0) return std::numeric_limits<std::uint64_t>::max();
+  return static_cast<std::uint64_t>(0.8 * static_cast<double>(pages) *
+                                    static_cast<double>(page_size));
+}
+
+// Refuses, with the numbers, a padded storage that would not fit.
+void check_padded_storage(const char* format, std::int64_t stored, std::int64_t nnz,
+                          std::size_t bytes_per_entry, const std::string& hint) {
+  const std::uint64_t need = static_cast<std::uint64_t>(stored) * bytes_per_entry;
+  const std::uint64_t limit = storage_limit_bytes();
+  if (need <= limit) return;
+  const double mib = 1.0 / (1024.0 * 1024.0);
+  throw std::runtime_error(
+      "slako: " + std::string(format) + " storage would need " +
+      std::to_string(static_cast<long long>(static_cast<double>(need) * mib)) + " MiB (" +
+      std::to_string(stored) + " stored entries for " + std::to_string(nnz) +
+      " nonzeros: a fill ratio of " +
+      std::to_string(nnz ? static_cast<double>(stored) / static_cast<double>(nnz) : 0.0) +
+      "), more than the " +
+      std::to_string(static_cast<long long>(static_cast<double>(limit) * mib)) +
+      " MiB allowed (80% of the physical memory; SLAKO_MAX_STORAGE_BYTES overrides). " +
+      hint);
 }
 
 // SELL-C-sigma from the host CSR (after any reordering). See
@@ -71,6 +111,10 @@ typename OperatorT<S, I>::sell_t build_sell(const MatrixBundle::host_crs_t& A, i
     offsets[s + 1] = offsets[s] + c * width;
   }
   const std::int64_t total = offsets[ns];
+  check_padded_storage(
+      "SELL", total, static_cast<std::int64_t>(A.nnz()), sizeof(S) + sizeof(I),
+      "A larger sigma sorts the rows by length inside bigger windows and "
+      "pads less.");
   if (total > static_cast<std::int64_t>(std::numeric_limits<I>::max()))
     throw std::runtime_error("slako: SELL storage (" + std::to_string(total) +
                              " entries with padding) does not fit the index type; use "
@@ -153,6 +197,11 @@ typename OperatorT<S, I>::ell_t build_ell(const MatrixBundle::host_crs_t& A,
   for (std::int64_t i = 0; i < n; ++i)
     w = std::max<std::int64_t>(w, row_map(i + 1) - row_map(i));
   const std::int64_t total = n * w;
+  check_padded_storage(
+      "ELLPACK", total, nnz, sizeof(S) + sizeof(I),
+      "ELLPACK pads every row to the longest one (" + std::to_string(w) +
+          " entries here): on a matrix this irregular use sell, which pads "
+          "per slice.");
   if (total > static_cast<std::int64_t>(std::numeric_limits<I>::max()))
     throw std::runtime_error("slako: ELLPACK storage (" + std::to_string(total) +
                              " entries with padding) does not fit the index type; use "

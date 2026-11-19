@@ -1,0 +1,82 @@
+# What the format costs depends on the matrix: three families that push the sparse formats
+# in opposite directions, all generated (nothing to download).
+#
+#   stencil_7pt    a 3D grid, 7 entries a row: the most regular structure there is
+#   stencil_27pt   the same grid with the full 27-point box: regular but denser
+#   rmat           a power-law graph (R-MAT): a few rows hold most of the entries and some
+#                  hold none
+#
+# Plain ELLPACK pads every row to the longest of the whole matrix, so it costs almost
+# nothing on the grids and a great deal on the graph; SELL-C-sigma pads per slice, and
+# sorting the rows inside a window of sigma first (sigma > 1) is what brings the graph's
+# padding down. `fill_ratio` and `stored_values` in each record are the padding; the times
+# say what it costs.
+#
+# The padding (`fill_ratio`) depends only on the structure, which the generators reproduce
+# on every platform, so these are values to check a run against:
+#
+#                  csr    ell    sell 8/1   sell 8/1024
+#   stencil_7pt    1      1.011  1.004      1.000
+#   stencil_27pt   1      1.052  1.017      1.002
+#   rmat           1      219    5.66       1.33
+#
+# Modest on purpose (a few million entries): the question here is the padding, not the
+# memory regime. Raise the sizes on a bigger machine -- and mind that ELLPACK on a graph is
+# the case to be careful with: it would need many times the memory of the matrix, and it is
+# REFUSED, with the numbers, when it would take more than 80% of the physical memory (the
+# point is recorded as failed and the sweep goes on; SLAKO_MAX_STORAGE_BYTES changes the
+# limit). That already happens for rmat at scale 17 on a 16 GB machine.
+schema: slako/experiment/v1
+name: matrix_families
+
+description: >
+  CSR, ELLPACK and SELL-C-sigma on a regular 3D stencil (7 and 27 points) and on a
+  power-law graph.
+
+matrices:
+  - id: stencil_7pt
+    source: stencil
+    params: {nx: 80, ny: 80, nz: 80, stencil: face}
+  - id: stencil_27pt
+    source: stencil
+    params: {nx: 40, ny: 40, nz: 40, stencil: box}
+  - id: rmat
+    source: rmat
+    params: {scale: 15, edge_factor: 16, seed: 1}
+
+kernels: [spmv, spmv_sell]
+
+axes:
+  format: [csr, ell, sell]
+  sell_c: [8]
+  sell_sigma: [1, 1024]
+  spmv_algorithm: [default]
+  arith: [fp64]
+  reorder: [natural]
+
+constraints:
+  # What only one kernel can run is pruned for the other, by naming the kernel.
+  - when:    {kernel: spmv_sell}
+    require: {format: sell}
+  - when:    {format: sell}
+    require: {kernel: spmv_sell}
+  # CSR and ELLPACK have no sigma: keep a single copy of each.
+  - when:    {format: [csr, ell]}
+    require: {sell_sigma: 1}
+
+measure:
+  warmup: 20
+  repetitions: 100
+  min_time_s: 0.5
+  timeout_s: 120
+  statistic: median
+  flush_cache: false
+
+verify:
+  enabled: true
+  reference: {format: csr, sell_c: 8, sell_sigma: 1, spmv_algorithm: default,
+              arith: fp64, reorder: natural}
+  rel_2norm_tol: 1.0e-12
+
+output:
+  dir: results

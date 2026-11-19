@@ -8,6 +8,15 @@ compatible bumps its schema, not just the release number.
 ## Unreleased
 
 **Added**
+- Three generated matrix families that push the sparse formats in opposite directions:
+  `stencil` (a regular 3D/2D/1D grid, face or box, 7 to 27 entries a row), `rmat` (a
+  power-law graph with hubs and empty rows) and `block_random` (dense blocks at random
+  block columns, for BSR without the DG grid structure). Reproducible from the YAML,
+  nothing to download; `experiments/matrix_families.yaml` compares the formats on them.
+- ELLPACK and SELL storage is refused, with the numbers, when it would take more than 80%
+  of the physical memory (`SLAKO_MAX_STORAGE_BYTES` overrides). ELLPACK on a power-law
+  graph asks for hundreds of times the matrix: an R-MAT of scale 17 needed 15.6 GB on a
+  17 GB machine, which ran, swapping, until this check.
 - A 95% confidence interval of the median time in every record (`derived.time_ci95_lo_s`,
   `_hi_s`, `ci95_rel_halfwidth`, `ci95_coverage`, and a `ci95%` console column): the
   interval between two order statistics, which assumes nothing about the skewed

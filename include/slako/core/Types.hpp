@@ -57,6 +57,16 @@ enum class IndexType { Int32, Int64 };
 // the same thing, for a single vector.
 enum class VectorLayout { Left, Right };
 
+// How the rows (or slices) of a hand-rolled kernel are shared between threads:
+//   Static    equal numbers of rows to every thread, in contiguous blocks (what a plain
+//             parallel loop does): fine when rows have alike lengths, a few threads hold
+//             most of the work when they do not (a power-law graph)
+//   Dynamic   threads take small chunks of rows as they finish the previous one
+//   Balanced  contiguous parts of about equal numbers of stored entries, handed out
+//             dynamically: the work is balanced by what a row costs, not by how many rows
+// KokkosKernels' `spmv` chooses its own schedule and takes no say in it.
+enum class Schedule { Static, Dynamic, Balanced };
+
 // Symmetric reordering of the matrix, P A P^T, always computed on the graph of
 // BLOCKS so a BSR operator keeps its dense blocks:
 //   Natural  the matrix as generated or read
@@ -72,6 +82,7 @@ std::string to_string(Format);
 std::string to_string(Arith);
 std::string to_string(IndexType);
 std::string to_string(VectorLayout);
+std::string to_string(Schedule);
 std::string to_string(Reorder);
 std::string to_string(SpmvAlgo);
 
@@ -79,6 +90,7 @@ bool from_string(const std::string&, Format&);
 bool from_string(const std::string&, Arith&);
 bool from_string(const std::string&, IndexType&);
 bool from_string(const std::string&, VectorLayout&);
+bool from_string(const std::string&, Schedule&);
 bool from_string(const std::string&, Reorder&);
 bool from_string(const std::string&, SpmvAlgo&);
 

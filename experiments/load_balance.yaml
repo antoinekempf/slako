@@ -1,0 +1,70 @@
+# How the rows of an irregular matrix are shared between threads.
+#
+# A plain parallel loop gives every thread the same NUMBER of rows. What a row costs is its
+# number of entries, so on a power-law graph with its hubs in the first rows (R-MAT with
+# `scramble: false`) the first threads hold most of the work and the others wait. The
+# hand-rolled kernels take a `schedule`:
+#
+#   static    equal rows per thread, contiguous (the baseline, and KokkosKernels' own)
+#   dynamic   threads take small chunks of rows as they finish the previous one
+#   balanced  contiguous parts of about equal ENTRIES, handed out dynamically
+#
+# `notes.static_imbalance` in each record is how unbalanced an equal-rows split is on this
+# matrix at this thread count (1 is perfect; 3 means the busiest thread holds 3x its share):
+# a structural property, so it can be read without any timing. Run it with several thread
+# counts, since the imbalance grows with them:
+#
+#   slako_engine run experiments/load_balance.yaml --threads 1,2,4,8 --thread-rounds 3
+#
+# KokkosKernels' `spmv` is here as the baseline and takes only `static`: it picks its own
+# schedule. The matrix is modest on purpose (about 4M entries); the schedule matters more
+# the more threads there are and the more skewed the rows.
+schema: slako/experiment/v1
+name: load_balance
+
+description: >
+  Static, dynamic and nnz-balanced sharing of rows between threads, on a power-law graph
+  with its hubs in the first rows.
+
+matrices:
+  - id: rmat_hubs_first
+    source: rmat
+    params: {scale: 16, edge_factor: 16, seed: 1, scramble: false}
+
+kernels: [spmv, spmv_simd, spmv_sell]
+
+axes:
+  format: [csr, sell]
+  sell_c: [8]
+  sell_sigma: [1024]
+  schedule: [static, dynamic, balanced]
+  spmv_algorithm: [default]
+  arith: [fp64]
+  reorder: [natural]
+
+constraints:
+  # What only some kernels can run is pruned for the others, by naming the kernel.
+  - when:    {kernel: [spmv, spmv_simd]}
+    require: {format: csr}
+  - when:    {kernel: spmv_sell}
+    require: {format: sell}
+  # KokkosKernels' spmv chooses its own schedule.
+  - when:    {kernel: spmv}
+    require: {schedule: static}
+
+measure:
+  warmup: 20
+  repetitions: 50
+  min_time_s: 0.5
+  timeout_s: 120
+  statistic: median
+  flush_cache: false
+
+verify:
+  enabled: true
+  reference: {format: csr, schedule: static, spmv_algorithm: default,
+              arith: fp64, reorder: natural}
+  rel_2norm_tol: 1.0e-12
+
+output:
+  dir: results

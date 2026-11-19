@@ -6,6 +6,7 @@
 #include <slako/kernels/Kernel.hpp>
 #include <slako/kernels/MultiVector.hpp>
 #include <slako/kernels/VectorBuffers.hpp>
+#include <slako/kernels/WorkSchedule.hpp>
 
 namespace slako {
 
@@ -58,6 +59,7 @@ class SellSpmvKernelT final : public Kernel {
   RunContext ctx_;
   op_t op_;
   VectorBuffers<Scalar, Index, Value> buf_;  // x and y, and their permuted copies
+  WorkSchedule<Index> sched_;                // how slices are shared between threads
   std::unique_ptr<MultiVectorPath> mv_;      // set iff num_vectors > 1
   Cost cost_;
 };

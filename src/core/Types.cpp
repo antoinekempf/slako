@@ -34,6 +34,14 @@ const std::map<VectorLayout, std::string>& table() {
 }
 
 template <>
+const std::map<Schedule, std::string>& table() {
+  static const std::map<Schedule, std::string> t{{Schedule::Static, "static"},
+                                                 {Schedule::Dynamic, "dynamic"},
+                                                 {Schedule::Balanced, "balanced"}};
+  return t;
+}
+
+template <>
 const std::map<IndexType, std::string>& table() {
   static const std::map<IndexType, std::string> t{{IndexType::Int32, "int32"},
                                                   {IndexType::Int64, "int64"}};
@@ -81,6 +89,7 @@ std::string to_string(Format f) { return enum_to_string(f); }
 std::string to_string(Arith a) { return enum_to_string(a); }
 std::string to_string(IndexType i) { return enum_to_string(i); }
 std::string to_string(VectorLayout l) { return enum_to_string(l); }
+std::string to_string(Schedule s) { return enum_to_string(s); }
 std::string to_string(Reorder r) { return enum_to_string(r); }
 std::string to_string(SpmvAlgo a) { return enum_to_string(a); }
 
@@ -88,6 +97,7 @@ bool from_string(const std::string& s, Format& o) { return string_to_enum(s, o);
 bool from_string(const std::string& s, Arith& o) { return string_to_enum(s, o); }
 bool from_string(const std::string& s, IndexType& o) { return string_to_enum(s, o); }
 bool from_string(const std::string& s, VectorLayout& o) { return string_to_enum(s, o); }
+bool from_string(const std::string& s, Schedule& o) { return string_to_enum(s, o); }
 bool from_string(const std::string& s, Reorder& o) { return string_to_enum(s, o); }
 bool from_string(const std::string& s, SpmvAlgo& o) { return string_to_enum(s, o); }
 
@@ -104,6 +114,8 @@ std::vector<std::string> accepted_values(const std::string& axis) {
     collect(table<IndexType>());
   else if (axis == "vector_layout")
     collect(table<VectorLayout>());
+  else if (axis == "schedule")
+    collect(table<Schedule>());
   else if (axis == "reorder")
     collect(table<Reorder>());
   else if (axis == "spmv_algorithm")

@@ -77,6 +77,7 @@ df = df.sort_values("provenance.timestamp_utc").drop_duplicates(
 | `seed` | all kernels | seed of the random input vector, fixed so runs are comparable |
 | `simd_width` | `spmv_simd`, `spmv_sell_simd` | lanes of the SIMD type this build chose. **1 means the kernel ran scalar**: Kokkos was built without an architecture flag, and a comparison against `spmv` is not a SIMD comparison |
 | `simd_gather` | `spmv_simd`, `spmv_sell_simd` | `native` when `x` is fetched with Kokkos' gather (fp64), `emulated` when it is loaded lane by lane (fp32: Kokkos 5.2.2 has no usable fp32 gather on AVX2). Not the same kernel: keep it in mind when comparing fp32 and fp64 timings of `spmv_simd` |
+| `schedule`, `static_imbalance`, `schedule_parts` | the hand-rolled kernels | how rows were shared between threads; how unbalanced an equal-rows split is on this matrix at this thread count (the busiest thread's entries over the mean: 1 is perfect, 3 means 3x its share), whatever schedule ran; and the parts handed out by `balanced`. `static_imbalance` is structural, so it is readable without any timing |
 | `reorder_time_s` | when `reorder` is not `natural` | time to compute and apply the ordering |
 | `reorder_seed` | when `reorder` is `random` | seed of the random permutation |
 | `profile_bandwidth_reordered` | when `reorder` is not `natural` | profile bandwidth after reordering, to compare with `matrix_stats.profile_bandwidth` |

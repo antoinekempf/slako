@@ -120,6 +120,11 @@ void SpmvKernel<S, I, V>::setup(const RunContext& ctx) {
         "slako: KokkosKernels' SpMV has no multi-slice SELL (its SellMatrix is a "
         "single-slice ELLPACK); use the spmv_sell kernel for format=sell");
   if (ctx.num_vectors < 1) throw std::runtime_error("slako: num_vectors must be >= 1");
+  if (ctx.schedule != Schedule::Static)
+    throw std::runtime_error(
+        "slako: KokkosKernels' SpMV chooses its own schedule: schedule=" +
+        to_string(ctx.schedule) +
+        " applies to the hand-rolled kernels (spmv_simd, spmv_sell, spmv_sell_simd)");
   if (ctx.format == Format::Ell) {
     if (ctx.num_vectors != 1)
       throw std::runtime_error(

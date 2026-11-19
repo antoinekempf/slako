@@ -73,8 +73,10 @@ void check_widths_reported(const std::string& kernel, const RunSpec& rs,
                            const std::map<std::string, std::string>& reported) {
   // vector_layout is not checked: it only matters when num_vectors > 1, and a
   // kernel that ignores num_vectors already fails on that.
-  const std::pair<const char*, const char*> defaults[] = {
-      {"arith", "fp64"}, {"index_type", "int32"}, {"num_vectors", "1"}};
+  const std::pair<const char*, const char*> defaults[] = {{"arith", "fp64"},
+                                                          {"index_type", "int32"},
+                                                          {"num_vectors", "1"},
+                                                          {"schedule", "static"}};
   for (const auto& [axis, fallback] : defaults) {
     const auto asked = rs.config.find(axis);
     if (asked == rs.config.end() || asked->second == fallback) continue;
@@ -152,6 +154,7 @@ RunContext build_context(const ExperimentSpec& spec, const RunSpec& rs) {
   ctx.arith = parse_axis(rs.config, "arith", Arith::Fp64);
   ctx.index_type = parse_axis(rs.config, "index_type", IndexType::Int32);
   ctx.vector_layout = parse_axis(rs.config, "vector_layout", VectorLayout::Left);
+  ctx.schedule = parse_axis(rs.config, "schedule", Schedule::Static);
   ctx.reorder = parse_axis(rs.config, "reorder", Reorder::Natural);
   ctx.algo = parse_axis(rs.config, "spmv_algorithm", SpmvAlgo::Default);
 

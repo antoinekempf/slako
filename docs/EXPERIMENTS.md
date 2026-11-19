@@ -27,6 +27,7 @@ rather than run a different experiment from the one you wrote
 | `experiments/v0_spmv.yaml` | CSR versus BSR, across block size, on a DG-Q3 operator |
 | `experiments/precision_and_index_width.yaml` | what fp32 values and 32-bit indices buy, for CSR and BSR, against the bandwidth model |
 | `experiments/spmm_num_vectors.yaml` | how throughput moves with the number of right-hand sides and the layout of the multi-vectors, for CSR and BSR |
+| `experiments/load_balance.yaml` | static, dynamic and nnz-balanced sharing of rows between threads on a power-law graph with its hubs first, with `--threads` |
 | `experiments/matrix_families.yaml` | what padding costs on a regular grid and on a power-law graph: CSR, ELLPACK and SELL-C-sigma on stencils and R-MAT |
 | `experiments/sell_c_sigma.yaml` | what SELL-C-sigma padding costs and what sorting buys back, against CSR and plain ELLPACK, on an unstructured FEM operator |
 | `experiments/spmm_hand_rolled_kernels.yaml` | SpMM on `spmv`, `spmv_simd` and `spmv_sell` across the vector count and the layout of X and Y, on an unstructured FEM operator |
@@ -108,12 +109,13 @@ Every axis value is read as a string; `block_size: [4]` and `["4"]` are the same
 | `index_type` | `int32`, `int64` | width of the column indices **and** of the row offsets. 64-bit indices increase the traffic of the same matrix: this axis measures that cost, it does not lift the size limit (matrix sources still produce 32-bit-indexed matrices) |
 | `num_vectors` | any positive integer | number of right-hand sides: 1 is SpMV, more is SpMM (`Y = A X`, X and Y with that many columns). Column `j` of X is drawn from `seed + j`, independently of the count, so column 0 is always the vector of the single-vector reference. Supported by `spmv`, `spmv_simd` (up to 16 vectors) and `spmv_sell` (`sell_c` * `num_vectors` at most 1024); each reads the matrix once whatever the count |
 | `vector_layout` | `left`, `right` | layout of X and Y when `num_vectors` > 1: `left` is column-major (each vector contiguous, KokkosKernels' native layout), `right` is row-major (the values of one row contiguous). At one vector they are the same, so prune the duplicates with `when: {num_vectors: 1}` / `require: {vector_layout: left}` |
+| `schedule` | `static`, `dynamic`, `balanced` | how the hand-rolled kernels (`spmv_simd`, `spmv_sell`, `spmv_sell_simd`) share rows (slices for SELL) between threads. `static`: the same number of rows to every thread, in contiguous blocks, what a plain parallel loop does and the default; `dynamic`: threads take small chunks as they finish; `balanced`: contiguous parts of about equal numbers of stored entries (eight per thread), handed out dynamically. They differ only on matrices whose rows differ in length, and only with more than one thread. KokkosKernels' `spmv` chooses its own schedule and refuses anything but `static`. The record's `notes.static_imbalance` says how unbalanced an equal-rows split is on this matrix at this thread count |
 | `reorder` | `natural`, `rcm`, `random`, `degree` | symmetric reorderings `P A P^T`, all computed on the graph of blocks for `bsr` so blocks move whole. `rcm`: reverse Cuthill-McKee, lowers the bandwidth. `random`: a seeded random permutation (the sweep point's `seed`, reported as `reorder_seed`), the worst numbering and a baseline. `degree`: block rows by increasing number of neighbouring blocks, stable; groups rows of similar length and does nothing for locality |
 
 An axis you leave out takes its first/default value (`csr`, 1, `default`,
 `fp64`, `int32`, 1, `left`, `natural`; `sell_c` 8, `sell_sigma` 1).
 
-`arith` and `index_type` apply to every kernel; `num_vectors` and
+`schedule` applies to the three hand-rolled kernels; `arith` and `index_type` apply to every kernel; `num_vectors` and
 `vector_layout` to `spmv`, `spmv_simd` and `spmv_sell` (not `spmv_sell_simd`);
 `sell_c` and `sell_sigma` to the two SELL kernels. `spmv_sell_simd` also needs
 `sell_c` to be a multiple of the SIMD width. The cost model (`bytes_min`,

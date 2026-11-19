@@ -168,6 +168,7 @@ matrix, write a small YAML around a MatrixMarket file: see
 | | |
 |---|---|
 | [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) | write an experiment: every key, axis and matrix source |
+| [docs/METHOD.md](docs/METHOD.md) | run a campaign you can trust: before, during, after, and what you can and cannot conclude on a machine that is not in perfect condition |
 | [docs/RESULTS.md](docs/RESULTS.md) | read a result: the record, the conventions, how to compare and what to check before quoting a number |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | why it is built the way it is, and the decisions deliberately not taken |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | add a kernel, a matrix source or an axis value; build, format, test; sign-off |

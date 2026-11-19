@@ -157,6 +157,11 @@ rounds, not a bare median.
   by something it does not see, and a core held down for a whole sweep shows no drift inside any
   point: that is what comparing points against the best of the file (`flag_unsteady`) and the OS
   fields are for.
+- **Rows of unequal length cost unequal time.** A static split gives every thread the same number
+  of rows, and on a power-law graph a few threads then hold most of the entries: the scaling you
+  measure is the matrix's imbalance, not the kernel's. `notes.static_imbalance` says how much
+  (structurally, with no timing), and `schedule: balanced` or `dynamic` on the hand-rolled kernels
+  is the remedy to compare against. KokkosKernels' `spmv` picks its own.
 - **Performance and efficiency cores** (Apple silicon, recent Intel): counts past the number of
   fast cores add slower ones. An efficiency that falls there is the hardware, not the kernel.
 - **NUMA on a multi-socket machine** is not validated: Kokkos copies host data in parallel so the

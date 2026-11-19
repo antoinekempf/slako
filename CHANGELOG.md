@@ -8,6 +8,14 @@ compatible bumps its schema, not just the release number.
 ## Unreleased
 
 **Added**
+- `schedule` axis (`static`, `dynamic`, `balanced`) for the hand-rolled kernels (`spmv_simd`,
+  `spmv_sell`, `spmv_sell_simd`): how rows (or slices) are shared between threads. A plain
+  parallel loop gives every thread the same number of rows, so on a matrix with a few enormous
+  rows (a power-law graph) a few threads hold most of the work; `balanced` cuts contiguous parts
+  of about equal stored entries, eight per thread, and hands them out dynamically. Every record
+  reports `static_imbalance`, how unbalanced the equal-rows split is on this matrix at this
+  thread count, a structural figure readable without any timing. KokkosKernels' `spmv` chooses
+  its own schedule and refuses anything but `static`. `experiments/load_balance.yaml`.
 - The cost of timing a run (a timer read and a fence) is measured once per run, recorded
   (`timing.timer_overhead_s`) and compared with every sample: a point where it is over 5% is
   `notes.short_kernel`, marked `!` in the table and counted in a warning at the end of the run.

@@ -12,6 +12,7 @@
 #include <slako/kernels/KernelUtil.hpp>
 #include <slako/kernels/SimdUtil.hpp>
 #include <slako/kernels/TypeDispatch.hpp>
+#include <slako/kernels/WorkSchedule.hpp>
 
 namespace slako {
 namespace {
@@ -20,7 +21,8 @@ namespace {
 template <class S, class I, class V>
 void simd_single(const typename OperatorT<S, I, V>::crs_t& A,
                  const typename OperatorT<S, I, V>::vec_t& x,
-                 const typename OperatorT<S, I, V>::vec_t& y) {
+                 const typename OperatorT<S, I, V>::vec_t& y,
+                 const WorkSchedule<I>& sched) {
   using exec_space = Kokkos::DefaultExecutionSpace;
   using simd_t = simd_of<S>;
   const auto row_map = A.graph.row_map;
@@ -29,9 +31,8 @@ void simd_single(const typename OperatorT<S, I, V>::crs_t& A,
   const I rows = A.numRows();
   const int width = simd_width<S>();
 
-  Kokkos::parallel_for(
-      "slako::spmv_simd", Kokkos::RangePolicy<exec_space>(0, rows),
-      KOKKOS_LAMBDA(const I i) {
+  sched.for_each(
+      "slako::spmv_simd", KOKKOS_LAMBDA(const I i) {
         const I begin = row_map(i);
         const I end = row_map(i + 1);
         const I nnz = end - begin;
@@ -68,7 +69,7 @@ template <class S, class I, class V, class Layout>
 void simd_multi(const typename OperatorT<S, I, V>::crs_t& A,
                 const Kokkos::View<S**, Layout, Kokkos::DefaultExecutionSpace>& x,
                 const Kokkos::View<S**, Layout, Kokkos::DefaultExecutionSpace>& y,
-                int num_vectors) {
+                int num_vectors, const WorkSchedule<I>& sched) {
   using exec_space = Kokkos::DefaultExecutionSpace;
   using simd_t = simd_of<S>;
   const auto row_map = A.graph.row_map;
@@ -85,9 +86,8 @@ void simd_multi(const typename OperatorT<S, I, V>::crs_t& A,
   const I col_scale = right ? static_cast<I>(nv) : I{1};
   const I q_stride = right ? I{1} : static_cast<I>(x.extent(0));
 
-  Kokkos::parallel_for(
-      "slako::spmm_simd", Kokkos::RangePolicy<exec_space>(0, rows),
-      KOKKOS_LAMBDA(const I i) {
+  sched.for_each(
+      "slako::spmm_simd", KOKKOS_LAMBDA(const I i) {
         const I begin = row_map(i);
         const I nnz = row_map(i + 1) - begin;
         const V* row_vals = values.data() + begin;
@@ -136,23 +136,31 @@ class SimdMultiVectorImpl final : public MultiVectorPath {
   using vec_t = typename op_t::vec_t;
 
   SimdMultiVectorImpl(const op_t& op, const RunContext& ctx)
-      : op_(op), nv_(ctx.num_vectors), buf_(op, ctx) {
+      : op_(op),
+        nv_(ctx.num_vectors),
+        buf_(op, ctx),
+        sched_(ctx.schedule, op.csr().graph.row_map, op.num_rows(),
+               static_cast<int>(Kokkos::DefaultExecutionSpace().concurrency())) {
     // The gather indexes X as one flat array.
     if (!buf_.x().span_is_contiguous() || !buf_.y().span_is_contiguous())
       throw std::runtime_error("slako: spmv_simd needs contiguous X and Y");
   }
 
-  void run() override { simd_multi<S, I, V, Layout>(op_.csr(), buf_.x(), buf_.y(), nv_); }
+  void run() override {
+    simd_multi<S, I, V, Layout>(op_.csr(), buf_.x(), buf_.y(), nv_, sched_);
+  }
 
   result_view_t result() override {
-    return buf_.result(
-        [&](const vec_t& x, const vec_t& y) { simd_single<S, I, V>(op_.csr(), x, y); });
+    return buf_.result([&](const vec_t& x, const vec_t& y) {
+      simd_single<S, I, V>(op_.csr(), x, y, sched_);
+    });
   }
 
  private:
   const op_t& op_;
   int nv_;
   MultiVectorBuffers<S, I, Layout, V> buf_;
+  WorkSchedule<I> sched_;
 };
 
 template <class S, class I, class V>
@@ -180,6 +188,11 @@ void SimdSpmvKernel<S, I, V>::setup(const RunContext& ctx) {
   ctx_ = ctx;
   op_ = op_t::build(*ctx.matrix, Format::Csr, 1, ctx.reorder, ctx.seed);
 
+  // How the rows are shared between threads (see WorkSchedule). Built here for the single
+  // vector path and for the record; the multi-vector path builds its own.
+  sched_ = WorkSchedule<I>(ctx.schedule, op_.csr().graph.row_map, op_.num_rows(),
+                           static_cast<int>(exec_space().concurrency()));
+
   // SpMM: the gather indexes X as one flat array, so its size must fit the index
   // type. The multi-vector path owns its own X and Y; a single vector falls
   // through to the code below, unchanged.
@@ -204,7 +217,7 @@ void SimdSpmvKernel<S, I, V>::setup(const RunContext& ctx) {
 template <class S, class I, class V>
 void SimdSpmvKernel<S, I, V>::run() {
   if (mv_) return mv_->run();
-  simd_single<S, I, V>(op_.csr(), buf_.x(), buf_.y());
+  simd_single<S, I, V>(op_.csr(), buf_.x(), buf_.y(), sched_);
 }
 
 template <class S, class I, class V>
@@ -222,8 +235,12 @@ std::map<std::string, std::string> SimdSpmvKernel<S, I, V>::metadata() const {
       {"vector_layout", to_string(ctx_.vector_layout)},
       {"simd_width", std::to_string(simd_width<S>())},
       {"simd_gather", kNativeGather<S> ? "native" : "emulated"},
+      {"schedule", to_string(ctx_.schedule)},
+      {"static_imbalance", std::to_string(sched_.static_imbalance())},
       {"conversion_time_s", std::to_string(op_.conversion_time_s())},
       {"seed", std::to_string(ctx_.seed)}};
+  if (ctx_.schedule == Schedule::Balanced)
+    m["schedule_parts"] = std::to_string(sched_.parts());
   for (const auto& kv : op_.reorder_metadata()) m.insert(kv);
   return m;
 }

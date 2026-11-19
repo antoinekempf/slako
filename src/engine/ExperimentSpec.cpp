@@ -241,13 +241,14 @@ void ExperimentSpec::validate() const {
   // An axis missing from this table is a typo, not an extension: accepting it
   // silently would produce a truncated sweep that nobody notices.
   static const std::set<std::string> known_axes{
-      "format",     "block_size",  "sell_c",        "sell_sigma", "arith",
-      "index_type", "num_vectors", "vector_layout", "reorder",    "spmv_algorithm"};
+      "format",   "block_size", "sell_c",        "sell_sigma",
+      "arith",    "index_type", "num_vectors",   "vector_layout",
+      "schedule", "reorder",    "spmv_algorithm"};
   for (const auto& axis : axes) {
     if (!known_axes.count(axis.first))
       fail("unknown axis '" + axis.first +
            "' (known: format, block_size, sell_c, sell_sigma, arith, index_type, "
-           "num_vectors, vector_layout, reorder, spmv_algorithm)");
+           "num_vectors, vector_layout, schedule, reorder, spmv_algorithm)");
     if (axis.second.empty()) fail("axis '" + axis.first + "' has no values");
     for (const auto& v : axis.second)
       if (!axis_value_ok(axis.first, v)) {

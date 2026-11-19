@@ -8,6 +8,7 @@
 #include <slako/kernels/KernelUtil.hpp>
 #include <slako/kernels/SimdUtil.hpp>
 #include <slako/kernels/TypeDispatch.hpp>
+#include <slako/kernels/WorkSchedule.hpp>
 
 namespace slako {
 namespace {
@@ -16,7 +17,8 @@ namespace {
 template <class S, class I, class V>
 void sell_single(const typename OperatorT<S, I, V>::sell_t& sell,
                  const typename OperatorT<S, I, V>::vec_t& x,
-                 const typename OperatorT<S, I, V>::vec_t& y) {
+                 const typename OperatorT<S, I, V>::vec_t& y,
+                 const WorkSchedule<I>& sched) {
   using exec_space = Kokkos::DefaultExecutionSpace;
   const auto offsets = sell.slice_offsets;
   const auto entries = sell.entries;
@@ -26,9 +28,8 @@ void sell_single(const typename OperatorT<S, I, V>::sell_t& sell,
   const I c = sell.c;
   const bool sorted = sell.sigma > 1;
 
-  Kokkos::parallel_for(
-      "slako::spmv_sell", Kokkos::RangePolicy<exec_space>(0, sell.num_slices),
-      KOKKOS_LAMBDA(const I s) {
+  sched.for_each(
+      "slako::spmv_sell", KOKKOS_LAMBDA(const I s) {
         S acc[kSellMaxC];
         for (I r = 0; r < c; ++r) acc[r] = S{0};
 
@@ -53,7 +54,8 @@ void sell_single(const typename OperatorT<S, I, V>::sell_t& sell,
 template <class S, class I, class V>
 void sell_simd_single(const typename OperatorT<S, I, V>::sell_t& sell,
                       const typename OperatorT<S, I, V>::vec_t& x,
-                      const typename OperatorT<S, I, V>::vec_t& y) {
+                      const typename OperatorT<S, I, V>::vec_t& y,
+                      const WorkSchedule<I>& sched) {
   using exec_space = Kokkos::DefaultExecutionSpace;
   using simd_t = simd_of<S>;
   const auto offsets = sell.slice_offsets;
@@ -66,9 +68,8 @@ void sell_simd_single(const typename OperatorT<S, I, V>::sell_t& sell,
   const I groups = c / width;
   const bool sorted = sell.sigma > 1;
 
-  Kokkos::parallel_for(
-      "slako::spmv_sell_simd", Kokkos::RangePolicy<exec_space>(0, sell.num_slices),
-      KOKKOS_LAMBDA(const I s) {
+  sched.for_each(
+      "slako::spmv_sell_simd", KOKKOS_LAMBDA(const I s) {
         simd_t acc[kSellMaxC];  // groups <= c <= kSellMaxC
         for (I g = 0; g < groups; ++g) acc[g] = simd_t(S{0});
         const std::span<const S> xs(x.data(), x.extent(0));
@@ -112,7 +113,7 @@ template <class S, class I, class V, class Layout>
 void sell_multi(const typename OperatorT<S, I, V>::sell_t& sell,
                 const Kokkos::View<S**, Layout, Kokkos::DefaultExecutionSpace>& x,
                 const Kokkos::View<S**, Layout, Kokkos::DefaultExecutionSpace>& y,
-                int num_vectors) {
+                int num_vectors, const WorkSchedule<I>& sched) {
   using exec_space = Kokkos::DefaultExecutionSpace;
   const auto offsets = sell.slice_offsets;
   const auto entries = sell.entries;
@@ -123,9 +124,8 @@ void sell_multi(const typename OperatorT<S, I, V>::sell_t& sell,
   const I nv = num_vectors;
   const bool sorted = sell.sigma > 1;
 
-  Kokkos::parallel_for(
-      "slako::spmm_sell", Kokkos::RangePolicy<exec_space>(0, sell.num_slices),
-      KOKKOS_LAMBDA(const I s) {
+  sched.for_each(
+      "slako::spmm_sell", KOKKOS_LAMBDA(const I s) {
         S acc[kSellMaxAccumulators];
         for (I q = 0; q < c * nv; ++q) acc[q] = S{0};
 
@@ -156,21 +156,27 @@ class SellMultiVectorImpl final : public MultiVectorPath {
   using vec_t = typename op_t::vec_t;
 
   SellMultiVectorImpl(const op_t& op, const RunContext& ctx)
-      : op_(op), nv_(ctx.num_vectors), buf_(op, ctx) {}
+      : op_(op),
+        nv_(ctx.num_vectors),
+        buf_(op, ctx),
+        sched_(ctx.schedule, op.sell().slice_offsets, op.sell().num_slices,
+               static_cast<int>(Kokkos::DefaultExecutionSpace().concurrency())) {}
 
   void run() override {
-    sell_multi<S, I, V, Layout>(op_.sell(), buf_.x(), buf_.y(), nv_);
+    sell_multi<S, I, V, Layout>(op_.sell(), buf_.x(), buf_.y(), nv_, sched_);
   }
 
   result_view_t result() override {
-    return buf_.result(
-        [&](const vec_t& x, const vec_t& y) { sell_single<S, I, V>(op_.sell(), x, y); });
+    return buf_.result([&](const vec_t& x, const vec_t& y) {
+      sell_single<S, I, V>(op_.sell(), x, y, sched_);
+    });
   }
 
  private:
   const op_t& op_;
   int nv_;
   MultiVectorBuffers<S, I, Layout, V> buf_;
+  WorkSchedule<I> sched_;
 };
 
 template <class S, class I, class V>
@@ -212,6 +218,12 @@ void SellSpmvKernelT<S, I, V, Simd>::setup(const RunContext& ctx) {
   op_ = op_t::build(*ctx.matrix, Format::Sell, 1, ctx.reorder, ctx.seed,
                     SellParams{ctx.sell_c, ctx.sell_sigma});
 
+  // How the slices are shared between threads (see WorkSchedule): built here for the
+  // single vector path and for the record; the multi-vector path builds its own.
+  sched_ =
+      WorkSchedule<I>(ctx.schedule, op_.sell().slice_offsets, op_.sell().num_slices,
+                      static_cast<int>(Kokkos::DefaultExecutionSpace().concurrency()));
+
   // SpMM: the multi-vector path owns its own X and Y; a single vector falls
   // through to the code below, unchanged.
   if (ctx.num_vectors > 1) {
@@ -231,9 +243,9 @@ template <class S, class I, class V, bool Simd>
 void SellSpmvKernelT<S, I, V, Simd>::run() {
   if (mv_) return mv_->run();
   if constexpr (Simd)
-    sell_simd_single<S, I, V>(op_.sell(), buf_.x(), buf_.y());
+    sell_simd_single<S, I, V>(op_.sell(), buf_.x(), buf_.y(), sched_);
   else
-    sell_single<S, I, V>(op_.sell(), buf_.x(), buf_.y());
+    sell_single<S, I, V>(op_.sell(), buf_.x(), buf_.y(), sched_);
 }
 
 template <class S, class I, class V, bool Simd>
@@ -253,6 +265,8 @@ std::map<std::string, std::string> SellSpmvKernelT<S, I, V, Simd>::metadata() co
       {"sell_c", std::to_string(ctx_.sell_c)},
       {"sell_sigma", std::to_string(ctx_.sell_sigma)},
       {"sell_slices", std::to_string(sell.num_slices)},
+      {"schedule", to_string(ctx_.schedule)},
+      {"static_imbalance", std::to_string(sched_.static_imbalance())},
       {"conversion_time_s", std::to_string(op_.conversion_time_s())},
       {"fill_ratio", std::to_string(op_.fill_ratio())},
       {"stored_values", std::to_string(op_.stored_values())},
@@ -261,6 +275,8 @@ std::map<std::string, std::string> SellSpmvKernelT<S, I, V, Simd>::metadata() co
     m["simd_width"] = std::to_string(simd_width<S>());
     m["simd_gather"] = kNativeGather<S> ? "native" : "emulated";
   }
+  if (ctx_.schedule == Schedule::Balanced)
+    m["schedule_parts"] = std::to_string(sched_.parts());
   for (const auto& kv : op_.reorder_metadata()) m.insert(kv);
   return m;
 }

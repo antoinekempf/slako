@@ -26,6 +26,8 @@ struct RunContext {
   int sell_c = 8;
   int sell_sigma = 1;
   VectorLayout vector_layout = VectorLayout::Left;
+  // How the hand-rolled kernels share rows between threads; `spmv` takes only Static.
+  Schedule schedule = Schedule::Static;
   Reorder reorder = Reorder::Natural;
   SpmvAlgo algo = SpmvAlgo::Default;
 

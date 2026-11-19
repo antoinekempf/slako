@@ -20,6 +20,7 @@ set(SLAKO_TESTS
   reorder
   reporter
   runner
+  schedule
   sell
   sell_simd
   spmm

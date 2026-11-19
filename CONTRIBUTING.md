@@ -57,7 +57,7 @@ A kernel must honour the `arith`, `index_type` and `num_vectors` axes
 with in `metadata()` (`arith`, `index_type`, `num_vectors`), or refuse them in
 `setup()`: the runner fails any point that asks for a non-default value from a
 kernel that does neither. The two
-in-tree kernels are templates on `<Scalar, Index>` behind a
+in-tree kernels are templates on `<Scalar, Index, Value>` (vectors, index, matrix values; they differ for mixed precision) behind a
 `TypeDispatchedKernel`; see `kernels/TypeDispatch.hpp`, and use
 `make_random_x` and `to_result` (`kernels/KernelUtil.hpp`) so that `x` and the
 returned result stay fp64-comparable across widths. For several vectors,

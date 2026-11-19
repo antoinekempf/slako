@@ -45,6 +45,21 @@ inline constexpr bool kNativeGather = std::is_same_v<S, double>;
 // Not constexpr: basic_simd<T,Abi>::size is itself a runtime-callable
 // integral_constant, and there is no need to force this through a constexpr
 // path just to read it.
+// A SIMD vector of `width` matrix values, in the precision of the vectors: a plain load
+// when the matrix and the vectors share a type, a conversion lane by lane when they do
+// not (mixed precision: values stored in float, vectors and sums in double).
+template <class S, class V>
+KOKKOS_INLINE_FUNCTION simd_of<S> load_values(const V* p, int width) {
+  if constexpr (std::is_same_v<S, V>) {
+    (void)width;
+    return simd_of<S>(p, Kokkos::Experimental::element_aligned_tag{});
+  } else {
+    S lanes[64];  // far beyond any SIMD register
+    for (int l = 0; l < width; ++l) lanes[l] = static_cast<S>(p[l]);
+    return simd_of<S>(lanes, Kokkos::Experimental::element_aligned_tag{});
+  }
+}
+
 template <class S>
 inline int simd_width() {
   return static_cast<int>(simd_of<S>::size());

@@ -13,10 +13,10 @@ namespace slako {
 namespace {
 
 // y = A x for one vector, SELL-C-sigma. See the class comment for the layout.
-template <class S, class I>
-void sell_single(const typename OperatorT<S, I>::sell_t& sell,
-                 const typename OperatorT<S, I>::vec_t& x,
-                 const typename OperatorT<S, I>::vec_t& y) {
+template <class S, class I, class V>
+void sell_single(const typename OperatorT<S, I, V>::sell_t& sell,
+                 const typename OperatorT<S, I, V>::vec_t& x,
+                 const typename OperatorT<S, I, V>::vec_t& y) {
   using exec_space = Kokkos::DefaultExecutionSpace;
   const auto offsets = sell.slice_offsets;
   const auto entries = sell.entries;
@@ -50,10 +50,10 @@ void sell_single(const typename OperatorT<S, I>::sell_t& sell,
 // rows, each kept in one SIMD accumulator; for every column of the slice the group's
 // values are one load and its x entries one gather. `c` must be a multiple of the
 // SIMD width (checked by setup()).
-template <class S, class I>
-void sell_simd_single(const typename OperatorT<S, I>::sell_t& sell,
-                      const typename OperatorT<S, I>::vec_t& x,
-                      const typename OperatorT<S, I>::vec_t& y) {
+template <class S, class I, class V>
+void sell_simd_single(const typename OperatorT<S, I, V>::sell_t& sell,
+                      const typename OperatorT<S, I, V>::vec_t& x,
+                      const typename OperatorT<S, I, V>::vec_t& y) {
   using exec_space = Kokkos::DefaultExecutionSpace;
   using simd_t = simd_of<S>;
   const auto offsets = sell.slice_offsets;
@@ -79,8 +79,7 @@ void sell_simd_single(const typename OperatorT<S, I>::sell_t& sell,
           const I p = base + j * c;
           for (I g = 0; g < groups; ++g) {
             const I q = p + g * width;
-            const simd_t v(values.data() + q,
-                           Kokkos::Experimental::element_aligned_tag{});
+            const simd_t v = load_values<S, V>(values.data() + q, width);
             if constexpr (kNativeGather<S>) {
               using simd_index_t = simd_index_of<S, I>;
               const simd_index_t col(entries.data() + q,
@@ -109,8 +108,8 @@ void sell_simd_single(const typename OperatorT<S, I>::sell_t& sell,
 
 // Y = A X for num_vectors vectors, in one pass over the matrix: each slice keeps
 // c * num_vectors partial sums, acc[r * num_vectors + v].
-template <class S, class I, class Layout>
-void sell_multi(const typename OperatorT<S, I>::sell_t& sell,
+template <class S, class I, class V, class Layout>
+void sell_multi(const typename OperatorT<S, I, V>::sell_t& sell,
                 const Kokkos::View<S**, Layout, Kokkos::DefaultExecutionSpace>& x,
                 const Kokkos::View<S**, Layout, Kokkos::DefaultExecutionSpace>& y,
                 int num_vectors) {
@@ -150,40 +149,42 @@ void sell_multi(const typename OperatorT<S, I>::sell_t& sell,
 }
 
 // The SpMM side of SellSpmvKernel for one layout of X and Y.
-template <class S, class I, class Layout>
+template <class S, class I, class V, class Layout>
 class SellMultiVectorImpl final : public MultiVectorPath {
  public:
-  using op_t = OperatorT<S, I>;
+  using op_t = OperatorT<S, I, V>;
   using vec_t = typename op_t::vec_t;
 
   SellMultiVectorImpl(const op_t& op, const RunContext& ctx)
       : op_(op), nv_(ctx.num_vectors), buf_(op, ctx) {}
 
-  void run() override { sell_multi<S, I, Layout>(op_.sell(), buf_.x(), buf_.y(), nv_); }
+  void run() override {
+    sell_multi<S, I, V, Layout>(op_.sell(), buf_.x(), buf_.y(), nv_);
+  }
 
   result_view_t result() override {
     return buf_.result(
-        [&](const vec_t& x, const vec_t& y) { sell_single<S, I>(op_.sell(), x, y); });
+        [&](const vec_t& x, const vec_t& y) { sell_single<S, I, V>(op_.sell(), x, y); });
   }
 
  private:
   const op_t& op_;
   int nv_;
-  MultiVectorBuffers<S, I, Layout> buf_;
+  MultiVectorBuffers<S, I, Layout, V> buf_;
 };
 
-template <class S, class I>
-std::unique_ptr<MultiVectorPath> make_multi_vector(const OperatorT<S, I>& op,
+template <class S, class I, class V>
+std::unique_ptr<MultiVectorPath> make_multi_vector(const OperatorT<S, I, V>& op,
                                                    const RunContext& ctx) {
   if (ctx.vector_layout == VectorLayout::Right)
-    return std::make_unique<SellMultiVectorImpl<S, I, Kokkos::LayoutRight>>(op, ctx);
-  return std::make_unique<SellMultiVectorImpl<S, I, Kokkos::LayoutLeft>>(op, ctx);
+    return std::make_unique<SellMultiVectorImpl<S, I, V, Kokkos::LayoutRight>>(op, ctx);
+  return std::make_unique<SellMultiVectorImpl<S, I, V, Kokkos::LayoutLeft>>(op, ctx);
 }
 
 }  // namespace
 
-template <class S, class I, bool Simd>
-void SellSpmvKernelT<S, I, Simd>::setup(const RunContext& ctx) {
+template <class S, class I, class V, bool Simd>
+void SellSpmvKernelT<S, I, V, Simd>::setup(const RunContext& ctx) {
   if (ctx.format != Format::Sell || ctx.block_size != 1)
     throw std::runtime_error(
         "slako: spmv_sell only supports format=sell, block_size=1 (use spmv for csr "
@@ -220,29 +221,29 @@ void SellSpmvKernelT<S, I, Simd>::setup(const RunContext& ctx) {
     return;
   }
 
-  buf_ = VectorBuffers<S, I>(op_, ctx.seed);
+  buf_ = VectorBuffers<S, I, V>(op_, ctx.seed);
 
   cost_ = op_.spmv_cost(*ctx.matrix);
   Kokkos::fence();
 }
 
-template <class S, class I, bool Simd>
-void SellSpmvKernelT<S, I, Simd>::run() {
+template <class S, class I, class V, bool Simd>
+void SellSpmvKernelT<S, I, V, Simd>::run() {
   if (mv_) return mv_->run();
   if constexpr (Simd)
-    sell_simd_single<S, I>(op_.sell(), buf_.x(), buf_.y());
+    sell_simd_single<S, I, V>(op_.sell(), buf_.x(), buf_.y());
   else
-    sell_single<S, I>(op_.sell(), buf_.x(), buf_.y());
+    sell_single<S, I, V>(op_.sell(), buf_.x(), buf_.y());
 }
 
-template <class S, class I, bool Simd>
-result_view_t SellSpmvKernelT<S, I, Simd>::result() const {
+template <class S, class I, class V, bool Simd>
+result_view_t SellSpmvKernelT<S, I, V, Simd>::result() const {
   if (mv_) return mv_->result();
   return buf_.result(op_);
 }
 
-template <class S, class I, bool Simd>
-std::map<std::string, std::string> SellSpmvKernelT<S, I, Simd>::metadata() const {
+template <class S, class I, class V, bool Simd>
+std::map<std::string, std::string> SellSpmvKernelT<S, I, V, Simd>::metadata() const {
   const auto& sell = op_.sell();
   std::map<std::string, std::string> m = {
       {"arith", to_string(ctx_.arith)},
@@ -264,16 +265,31 @@ std::map<std::string, std::string> SellSpmvKernelT<S, I, Simd>::metadata() const
   return m;
 }
 
+namespace {
+struct SellFactory {
+  template <class S, class I, class V>
+  static std::unique_ptr<Kernel> make() {
+    return std::make_unique<SellSpmvKernel<S, I, V>>();
+  }
+};
+struct SellSimdFactory {
+  template <class S, class I, class V>
+  static std::unique_ptr<Kernel> make() {
+    return std::make_unique<SellSimdSpmvKernel<S, I, V>>();
+  }
+};
+}  // namespace
+
 SLAKO_REGISTER(KernelRegistry, "spmv_sell_simd",
                "y <- A*x, SELL-C-sigma (format=sell), hand-rolled with Kokkos::simd", [] {
                  return std::unique_ptr<Kernel>(new TypeDispatchedKernel(
-                     "spmv_sell_simd", &make_typed_kernel<SellSimdSpmvKernel>));
+                     "spmv_sell_simd", &make_typed_kernel<SellSimdFactory>));
                })
 
 SLAKO_REGISTER(KernelRegistry, "spmv_sell",
                "y <- A*x, SELL-C-sigma (format=sell), hand-rolled", [] {
                  return std::unique_ptr<Kernel>(new TypeDispatchedKernel(
-                     "spmv_sell", &make_typed_kernel<SellSpmvKernel>));
+                     "spmv_sell", &make_typed_kernel<SellFactory>));
                })
 
 }  // namespace slako

@@ -30,11 +30,11 @@ namespace slako {
 // Note how little code there is here: KokkosSparse::spmv dispatches on the
 // matrix type, so the CSR and BSR paths share a single body. The framework's
 // job is the measurement protocol around the call, not the call itself.
-template <class Scalar, class Index>
+template <class Scalar, class Index, class Value = Scalar>
 class SpmvKernel final : public Kernel {
  public:
   using exec_space = Kokkos::DefaultExecutionSpace;
-  using op_t = OperatorT<Scalar, Index>;
+  using op_t = OperatorT<Scalar, Index, Value>;
   using vec_t = typename op_t::vec_t;
 
   std::string name() const override { return "spmv"; }
@@ -48,8 +48,8 @@ class SpmvKernel final : public Kernel {
  private:
   RunContext ctx_;
   op_t op_;
-  VectorBuffers<Scalar, Index> buf_;     // x and y, and their permuted copies
-  std::unique_ptr<MultiVectorPath> mv_;  // set iff num_vectors > 1
+  VectorBuffers<Scalar, Index, Value> buf_;  // x and y, and their permuted copies
+  std::unique_ptr<MultiVectorPath> mv_;      // set iff num_vectors > 1
   Cost cost_;
 
   // Handles cache the TPL setup and carry the algorithm choice. They are built

@@ -21,11 +21,11 @@ namespace slako {
 // on the permuted copies x() and y(), made here once, and result() maps y back to
 // the natural numbering, outside the timed region. Without a reordering x() and y()
 // are the natural vectors themselves.
-template <class Scalar, class Index>
+template <class Scalar, class Index, class Value = Scalar>
 class VectorBuffers {
  public:
   using exec_space = Kokkos::DefaultExecutionSpace;
-  using op_t = OperatorT<Scalar, Index>;
+  using op_t = OperatorT<Scalar, Index, Value>;
   using vec_t = typename op_t::vec_t;
 
   VectorBuffers() = default;

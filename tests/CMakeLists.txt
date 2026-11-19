@@ -13,6 +13,7 @@ set(SLAKO_TESTS
   fem
   generator
   matrix
+  mixed
   operator
   permutation
   rcm

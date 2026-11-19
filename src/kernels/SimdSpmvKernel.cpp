@@ -17,10 +17,10 @@ namespace slako {
 namespace {
 
 // y = A x for one vector.
-template <class S, class I>
-void simd_single(const typename OperatorT<S, I>::crs_t& A,
-                 const typename OperatorT<S, I>::vec_t& x,
-                 const typename OperatorT<S, I>::vec_t& y) {
+template <class S, class I, class V>
+void simd_single(const typename OperatorT<S, I, V>::crs_t& A,
+                 const typename OperatorT<S, I, V>::vec_t& x,
+                 const typename OperatorT<S, I, V>::vec_t& y) {
   using exec_space = Kokkos::DefaultExecutionSpace;
   using simd_t = simd_of<S>;
   const auto row_map = A.graph.row_map;
@@ -35,14 +35,14 @@ void simd_single(const typename OperatorT<S, I>::crs_t& A,
         const I begin = row_map(i);
         const I end = row_map(i + 1);
         const I nnz = end - begin;
-        const S* row_vals = values.data() + begin;
+        const V* row_vals = values.data() + begin;
         const I* row_cols = entries.data() + begin;
         const std::span<const S> xs(x.data(), x.extent(0));
 
         simd_t acc(S{0});
         I k = 0;
         for (; k + width <= nnz; k += width) {
-          const simd_t v(row_vals + k, Kokkos::Experimental::element_aligned_tag{});
+          const simd_t v = load_values<S, V>(row_vals + k, width);
           if constexpr (kNativeGather<S>) {
             using simd_index_t = simd_index_of<S, I>;
             const simd_index_t col(row_cols + k,
@@ -64,8 +64,8 @@ void simd_single(const typename OperatorT<S, I>::crs_t& A,
 
 // Y = A X for num_vectors vectors, one pass over the matrix: the values and
 // column indices of a SIMD block are loaded once and used for every vector.
-template <class S, class I, class Layout>
-void simd_multi(const typename OperatorT<S, I>::crs_t& A,
+template <class S, class I, class V, class Layout>
+void simd_multi(const typename OperatorT<S, I, V>::crs_t& A,
                 const Kokkos::View<S**, Layout, Kokkos::DefaultExecutionSpace>& x,
                 const Kokkos::View<S**, Layout, Kokkos::DefaultExecutionSpace>& y,
                 int num_vectors) {
@@ -90,7 +90,7 @@ void simd_multi(const typename OperatorT<S, I>::crs_t& A,
       KOKKOS_LAMBDA(const I i) {
         const I begin = row_map(i);
         const I nnz = row_map(i + 1) - begin;
-        const S* row_vals = values.data() + begin;
+        const V* row_vals = values.data() + begin;
         const I* row_cols = entries.data() + begin;
         const std::span<const S> xs(x.data(), x.extent(0) * x.extent(1));
 
@@ -98,7 +98,7 @@ void simd_multi(const typename OperatorT<S, I>::crs_t& A,
         for (int q = 0; q < nv; ++q) acc[q] = simd_t(S{0});
         I k = 0;
         for (; k + width <= nnz; k += width) {
-          const simd_t v(row_vals + k, Kokkos::Experimental::element_aligned_tag{});
+          const simd_t v = load_values<S, V>(row_vals + k, width);
           if constexpr (kNativeGather<S>) {
             using simd_index_t = simd_index_of<S, I>;
             // col * col_scale, one lane at a time (a vector multiply of 64-bit
@@ -129,10 +129,10 @@ void simd_multi(const typename OperatorT<S, I>::crs_t& A,
 }
 
 // The SpMM side of SimdSpmvKernel for one layout of X and Y.
-template <class S, class I, class Layout>
+template <class S, class I, class V, class Layout>
 class SimdMultiVectorImpl final : public MultiVectorPath {
  public:
-  using op_t = OperatorT<S, I>;
+  using op_t = OperatorT<S, I, V>;
   using vec_t = typename op_t::vec_t;
 
   SimdMultiVectorImpl(const op_t& op, const RunContext& ctx)
@@ -142,31 +142,31 @@ class SimdMultiVectorImpl final : public MultiVectorPath {
       throw std::runtime_error("slako: spmv_simd needs contiguous X and Y");
   }
 
-  void run() override { simd_multi<S, I, Layout>(op_.csr(), buf_.x(), buf_.y(), nv_); }
+  void run() override { simd_multi<S, I, V, Layout>(op_.csr(), buf_.x(), buf_.y(), nv_); }
 
   result_view_t result() override {
     return buf_.result(
-        [&](const vec_t& x, const vec_t& y) { simd_single<S, I>(op_.csr(), x, y); });
+        [&](const vec_t& x, const vec_t& y) { simd_single<S, I, V>(op_.csr(), x, y); });
   }
 
  private:
   const op_t& op_;
   int nv_;
-  MultiVectorBuffers<S, I, Layout> buf_;
+  MultiVectorBuffers<S, I, Layout, V> buf_;
 };
 
-template <class S, class I>
-std::unique_ptr<MultiVectorPath> make_multi_vector(const OperatorT<S, I>& op,
+template <class S, class I, class V>
+std::unique_ptr<MultiVectorPath> make_multi_vector(const OperatorT<S, I, V>& op,
                                                    const RunContext& ctx) {
   if (ctx.vector_layout == VectorLayout::Right)
-    return std::make_unique<SimdMultiVectorImpl<S, I, Kokkos::LayoutRight>>(op, ctx);
-  return std::make_unique<SimdMultiVectorImpl<S, I, Kokkos::LayoutLeft>>(op, ctx);
+    return std::make_unique<SimdMultiVectorImpl<S, I, V, Kokkos::LayoutRight>>(op, ctx);
+  return std::make_unique<SimdMultiVectorImpl<S, I, V, Kokkos::LayoutLeft>>(op, ctx);
 }
 
 }  // namespace
 
-template <class S, class I>
-void SimdSpmvKernel<S, I>::setup(const RunContext& ctx) {
+template <class S, class I, class V>
+void SimdSpmvKernel<S, I, V>::setup(const RunContext& ctx) {
   if (ctx.num_vectors < 1) throw std::runtime_error("slako: num_vectors must be >= 1");
   if (ctx.num_vectors > kSimdMaxVectors)
     throw std::runtime_error("slako: spmv_simd supports at most " +
@@ -195,26 +195,26 @@ void SimdSpmvKernel<S, I>::setup(const RunContext& ctx) {
     return;
   }
 
-  buf_ = VectorBuffers<S, I>(op_, ctx.seed);
+  buf_ = VectorBuffers<S, I, V>(op_, ctx.seed);
 
   cost_ = op_.spmv_cost(*ctx.matrix);
   Kokkos::fence();
 }
 
-template <class S, class I>
-void SimdSpmvKernel<S, I>::run() {
+template <class S, class I, class V>
+void SimdSpmvKernel<S, I, V>::run() {
   if (mv_) return mv_->run();
-  simd_single<S, I>(op_.csr(), buf_.x(), buf_.y());
+  simd_single<S, I, V>(op_.csr(), buf_.x(), buf_.y());
 }
 
-template <class S, class I>
-result_view_t SimdSpmvKernel<S, I>::result() const {
+template <class S, class I, class V>
+result_view_t SimdSpmvKernel<S, I, V>::result() const {
   if (mv_) return mv_->result();
   return buf_.result(op_);
 }
 
-template <class S, class I>
-std::map<std::string, std::string> SimdSpmvKernel<S, I>::metadata() const {
+template <class S, class I, class V>
+std::map<std::string, std::string> SimdSpmvKernel<S, I, V>::metadata() const {
   std::map<std::string, std::string> m = {
       {"arith", to_string(ctx_.arith)},
       {"index_type", to_string(ctx_.index_type)},
@@ -228,10 +228,19 @@ std::map<std::string, std::string> SimdSpmvKernel<S, I>::metadata() const {
   return m;
 }
 
+namespace {
+struct SimdFactory {
+  template <class S, class I, class V>
+  static std::unique_ptr<Kernel> make() {
+    return std::make_unique<SimdSpmvKernel<S, I, V>>();
+  }
+};
+}  // namespace
+
 SLAKO_REGISTER(KernelRegistry, "spmv_simd",
                "y <- A*x, CSR, hand-rolled with Kokkos::Experimental::simd", [] {
                  return std::unique_ptr<Kernel>(new TypeDispatchedKernel(
-                     "spmv_simd", &make_typed_kernel<SimdSpmvKernel>));
+                     "spmv_simd", &make_typed_kernel<SimdFactory>));
                })
 
 }  // namespace slako

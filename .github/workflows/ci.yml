@@ -22,7 +22,7 @@ concurrency:
 jobs:
   cpp:
     name: cpp (${{ matrix.backend }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -45,14 +45,24 @@ jobs:
           - backend: openmp-avx2
             kokkos_flags: -DKokkos_ENABLE_OPENMP=ON -DKokkos_ENABLE_SERIAL=ON -DKokkos_ARCH_AVX2=ON
             expect_simd_width: 4
+            cpu_flag: avx2
+          # The same on ARM, where Kokkos' SIMD is NEON: a double vector is 2 lanes. This is
+          # the ISA the project is developed on, and the one the AVX2 job does not cover.
+          - backend: openmp-neon
+            runner: ubuntu-24.04-arm
+            kokkos_flags: -DKokkos_ENABLE_OPENMP=ON -DKokkos_ENABLE_SERIAL=ON -DKokkos_ARCH_ARMV80=ON
+            expect_simd_width: 2
+            cpu_flag: asimd
     steps:
       - uses: actions/checkout@v4
 
-      # A runner without AVX2 would fail on an illegal instruction, far from its cause.
-      - name: Check the runner has AVX2
-        if: matrix.expect_simd_width != ''
+      # A runner without the instructions would fail on an illegal instruction, far from
+      # its cause.
+      - name: Check the runner has ${{ matrix.cpu_flag }}
+        if: matrix.cpu_flag != ''
         run: |
-          grep -m1 -o -w avx2 /proc/cpuinfo || { echo "this runner has no AVX2"; exit 1; }
+          grep -m1 -o -w ${{ matrix.cpu_flag }} /proc/cpuinfo \
+            || { echo "this runner has no ${{ matrix.cpu_flag }}"; exit 1; }
 
       - name: Set Kokkos install prefix
         run: echo "KOKKOS_PREFIX=$HOME/kokkos-install-${{ matrix.backend }}" >> "$GITHUB_ENV"

@@ -33,7 +33,7 @@ verify:
   enabled: true
   reference: {kernel: cg_csr, format: csr, block_size: 1, spmv_algorithm: default,
               arith: fp64, reorder: natural}
-  rel_2norm_tol: 1.0e-8
+  rel_2norm_tol: 1.0e-12
 
 output:
   dir: results

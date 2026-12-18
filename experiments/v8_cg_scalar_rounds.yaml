@@ -1,0 +1,43 @@
+# SLAKO V8: unpreconditioned CG on a DG-Q1 synthetic operator (BSR 8x8 vs CSR),
+# native KokkosKernels SpMV vs hand-rolled Kokkos::simd SpMV vs the same kernel
+# with the scalar SIMD ABI (same repacked layout, no SIMD), on A64FX.
+schema: slako/experiment/v1
+name: v8_dg_p1_cg_scalar_rounds
+
+description: >
+  Unpreconditioned CG, 20 fixed iterations, on a DG-Q1 synthetic operator
+  (8 DOFs per cell, BSR 8x8 vs CSR): native SpMV, SIMD SpMV, and the SIMD kernel
+  with the scalar ABI, all in the same session.
+
+matrices:
+  - {id: gen_p1_48, source: dg_structured, params: {nx: 48, ny: 48, nz: 48, p: 1}}
+  - {id: gen_p1_64, source: dg_structured, params: {nx: 64, ny: 64, nz: 64, p: 1}}
+
+kernels: [cg_csr, cg_bsr, cg_bsr_simd, cg_bsr_scalar]
+
+axes:
+  format: [csr, bsr]
+  block_size: [1, 8]
+  spmv_algorithm: [default]
+  arith: [fp64]
+  reorder: [natural]
+
+constraints:
+  - {when: {format: csr},               require: {block_size: 1}}
+  - {when: {format: bsr},               require: {block_size: 8}}
+  - {when: {kernel: cg_csr},            require: {format: csr}}
+  - {when: {kernel: cg_bsr},            require: {format: bsr}}
+  - {when: {kernel: cg_bsr_simd},       require: {format: bsr}}
+  - {when: {kernel: cg_bsr_scalar},     require: {format: bsr}}
+
+measure:
+  rounds: 3
+
+verify:
+  enabled: true
+  reference: {kernel: cg_csr, format: csr, block_size: 1, spmv_algorithm: default,
+              arith: fp64, reorder: natural}
+  rel_2norm_tol: 1.0e-12
+
+output:
+  dir: results

@@ -10,7 +10,11 @@
 #include <iomanip>
 #include <sstream>
 #include <KokkosSparse_spmv.hpp>
-
+#include <cstdint>
+#include <type_traits>
+#include <slako/kernels/BsrSimdCore.hpp>
+#include <slako/kernels/SimdUtil.hpp>
+#include <slako/kernels/WorkSchedule.hpp>
 #include <slako/kernels/CgBlas.hpp>
 #include <slako/kernels/KernelUtil.hpp>
 #include <slako/kernels/TypeDispatch.hpp>
@@ -60,6 +64,54 @@ struct BsrSpmv {
 
   std::unique_ptr<handle_t> handle_;
 };
+
+// A*p with the hand-rolled SIMD BSR kernel of spmv_bsr_simd (blocks repacked
+// column-major in setup(), outside the timed region). kScalar selects the scalar
+// SIMD ABI (width 1): same layout and loop structure, no SIMD.
+template <class S, class I, class V, bool kScalar>
+struct BsrSimdSpmvT {
+  using exec_space = Kokkos::DefaultExecutionSpace;
+  using op_t = OperatorT<S, I, V>;
+  using vec_t = typename op_t::vec_t;
+  using simd_t = std::conditional_t<
+      kScalar, Kokkos::Experimental::basic_simd<S, Kokkos::Experimental::simd_abi::scalar>,
+      simd_of<S>>;
+
+  static constexpr const char* kName = kScalar ? "cg_bsr_scalar" : "cg_bsr_simd";
+  static constexpr Format kFormat = Format::Bsr;
+
+  void setup(const op_t& op, const RunContext& ctx) {
+    block_ = ctx.block_size;
+    const int width = kScalar ? 1 : simd_width<S>();
+    if (width > block_ || block_ % width != 0)
+      throw std::runtime_error(
+          std::string("slako: ") + kName +
+          " needs simd_width <= block_size and block_size % simd_width == 0 (simd_width=" +
+          std::to_string(width) + ", block_size=" + std::to_string(block_) + ")");
+    bsr_simd::with_block_size(block_, [](auto) {});  // refuses an unsupported size now
+    const auto& A = op.bsr();
+    vals_cm_ = bsr_simd::repack_column_major_rows<V>(A.values, A.graph.row_map, block_);
+    sched_ = WorkSchedule<I>(ctx.schedule, A.graph.row_map, A.numRows(),
+                             static_cast<int>(exec_space().concurrency()));
+    Kokkos::fence();
+  }
+
+  void apply(const op_t& op, const vec_t& p, const vec_t& ap) {
+    bsr_simd::with_block_size(block_, [&](auto bc) {
+      constexpr int B = decltype(bc)::value;
+      bsr_simd::bsr_simd_single<simd_t, B, S, I, V>(op.bsr(), vals_cm_, p, ap, sched_);
+    });
+  }
+
+  int block_ = 0;
+  Kokkos::View<V*, exec_space> vals_cm_;
+  WorkSchedule<I> sched_;
+};
+
+template <class S, class I, class V>
+using BsrSimdSpmv = BsrSimdSpmvT<S, I, V, false>;
+template <class S, class I, class V>
+using BsrScalarSpmv = BsrSimdSpmvT<S, I, V, true>;
 
 }  // namespace
 
@@ -144,14 +196,19 @@ result_view_t CgKernel<S, I, V, P>::result() const {
 
 template <class S, class I, class V, template <class, class, class> class P>
 std::map<std::string, std::string> CgKernel<S, I, V, P>::metadata() const {
-  std::map<std::string, std::string> md;
-  md["cg_iters"] = std::to_string(iters_);
+  std::map<std::string, std::string> md = {
+      {"arith", to_string(ctx_.arith)},
+      {"index_type", to_string(ctx_.index_type)},
+      {"block_size", std::to_string(ctx_.block_size)},
+      {"fill_ratio", std::to_string(op_.fill_ratio())},
+      {"conversion_time_s", std::to_string(op_.conversion_time_s())},
+      {"seed", std::to_string(ctx_.seed)},
+      {"cg_iters", std::to_string(iters_)},
+      {"cg_blas1", "unfused"}};
   std::ostringstream res;
   res << std::scientific << std::setprecision(3) << rel_residual_;
-  md["cg_rel_residual"] = res.str();                       // recursive residual
-  md["cg_blas1"] = "unfused";
-  md["block_size"] = std::to_string(ctx_.block_size);
-  md["seed"] = std::to_string(ctx_.seed);
+  md["cg_rel_residual"] = res.str();  // recursive residual
+  for (const auto& kv : op_.reorder_metadata()) md.insert(kv);
   return md;
 }
 
@@ -181,4 +238,19 @@ SLAKO_REGISTER(KernelRegistry, "cg_bsr",
                      "cg_bsr", &make_typed_kernel<CgFactory<BsrSpmv>>));
                });
 
+SLAKO_REGISTER(KernelRegistry, "cg_bsr_simd",
+               "unpreconditioned CG, fixed iterations, hand-rolled SIMD BSR SpMV "
+               "(blocks repacked column-major)",
+               [] {
+                 return std::unique_ptr<Kernel>(new TypeDispatchedKernel(
+                     "cg_bsr_simd", &make_typed_kernel<CgFactory<BsrSimdSpmv>>));
+               });
+
+SLAKO_REGISTER(KernelRegistry, "cg_bsr_scalar",
+               "unpreconditioned CG, fixed iterations, SIMD BSR SpMV with the scalar ABI "
+               "(blocks repacked column-major, no SIMD)",
+               [] {
+                 return std::unique_ptr<Kernel>(new TypeDispatchedKernel(
+                     "cg_bsr_scalar", &make_typed_kernel<CgFactory<BsrScalarSpmv>>));
+               });
 }  // namespace slako

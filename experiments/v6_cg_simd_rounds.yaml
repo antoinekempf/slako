@@ -1,0 +1,44 @@
+# SLAKO V6: the V5 CG comparison over five mesh sizes, measured in rounds
+# (median over rounds), on A64FX.
+schema: slako/experiment/v1
+name: v6_dg_p1_cg_simd_rounds
+
+description: >
+  Unpreconditioned CG (20 fixed iterations) on a DG-Q1 operator (8 DOFs per cell,
+  7 blocks per block row): cg_csr and cg_bsr (KokkosKernels SpMV) vs cg_bsr_simd,
+  measured in rounds across the cache regime.
+
+matrices:
+  - {id: gen_p1_12, source: dg_structured, params: {nx: 12, ny: 12, nz: 12, p: 1}}
+  - {id: gen_p1_16, source: dg_structured, params: {nx: 16, ny: 16, nz: 16, p: 1}}
+  - {id: gen_p1_24, source: dg_structured, params: {nx: 24, ny: 24, nz: 24, p: 1}}
+  - {id: gen_p1_48, source: dg_structured, params: {nx: 48, ny: 48, nz: 48, p: 1}}
+  - {id: gen_p1_64, source: dg_structured, params: {nx: 64, ny: 64, nz: 64, p: 1}}
+
+kernels: [cg_csr, cg_bsr, cg_bsr_simd]
+
+axes:
+  format: [csr, bsr]
+  block_size: [1, 8]
+  spmv_algorithm: [default]
+  arith: [fp64]
+  reorder: [natural]
+
+constraints:
+  - {when: {format: csr},            require: {block_size: 1}}
+  - {when: {format: bsr},            require: {block_size: 8}}
+  - {when: {kernel: cg_bsr},  require: {format: bsr}}
+  - {when: {kernel: cg_bsr_simd},  require: {format: bsr}}
+  - {when: {kernel: cg_csr},  require: {format: csr}}
+
+measure:
+  rounds: 3
+
+verify:
+  enabled: true
+  reference: {kernel: cg_csr, format: csr, block_size: 1, spmv_algorithm: default,
+              arith: fp64, reorder: natural}
+  rel_2norm_tol: 1.0e-12
+
+output:
+  dir: results

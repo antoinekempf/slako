@@ -82,9 +82,7 @@ void sell_simd_single(const typename OperatorT<S, I, V>::sell_t& sell,
             const I q = p + g * width;
             const simd_t v = load_values<S, V>(values.data() + q, width);
             if constexpr (kNativeGather<S>) {
-              using simd_index_t = simd_index_of<S, I>;
-              const simd_index_t col(entries.data() + q,
-                                     Kokkos::Experimental::element_aligned_tag{});
+              const auto col = load_gather_indices<S, I>(entries.data() + q, width);
               acc[g] = acc[g] + v * Kokkos::Experimental::unchecked_gather_from(xs, col);
             } else {
               S lanes[64];

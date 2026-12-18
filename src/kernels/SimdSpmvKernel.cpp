@@ -45,9 +45,7 @@ void simd_single(const typename OperatorT<S, I, V>::crs_t& A,
         for (; k + width <= nnz; k += width) {
           const simd_t v = load_values<S, V>(row_vals + k, width);
           if constexpr (kNativeGather<S>) {
-            using simd_index_t = simd_index_of<S, I>;
-            const simd_index_t col(row_cols + k,
-                                   Kokkos::Experimental::element_aligned_tag{});
+            const auto col = load_gather_indices<S, I>(row_cols + k, width);
             acc = acc + v * Kokkos::Experimental::unchecked_gather_from(xs, col);
           } else {
             // 64 lanes is far beyond any SIMD register (AVX-512 fp32: 16).
@@ -101,14 +99,19 @@ void simd_multi(const typename OperatorT<S, I, V>::crs_t& A,
           const simd_t v = load_values<S, V>(row_vals + k, width);
           if constexpr (kNativeGather<S>) {
             using simd_index_t = simd_index_of<S, I>;
+            using index_elem_t = typename simd_index_t::value_type;
             // col * col_scale, one lane at a time (a vector multiply of 64-bit
             // integers is not available on every ISA), then + q * q_stride per
             // vector.
-            I scaled[64];
-            for (int l = 0; l < width; ++l) scaled[l] = row_cols[k + l] * col_scale;
+            index_elem_t scaled[64];
+            for (int l = 0; l < width; ++l)
+              scaled[l] = static_cast<index_elem_t>(row_cols[k + l]) *
+                          static_cast<index_elem_t>(col_scale);
             const simd_index_t base(scaled, Kokkos::Experimental::element_aligned_tag{});
             for (int q = 0; q < nv; ++q) {
-              const simd_index_t idx = base + simd_index_t(static_cast<I>(q) * q_stride);
+              const simd_index_t idx =
+                  base + simd_index_t(static_cast<index_elem_t>(q) *
+                                      static_cast<index_elem_t>(q_stride));
               acc[q] = acc[q] + v * Kokkos::Experimental::unchecked_gather_from(xs, idx);
             }
           } else {

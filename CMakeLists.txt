@@ -106,6 +106,7 @@ add_library(slako SHARED
   src/kernels/Kernel.cpp
   src/kernels/SpmvKernel.cpp
   src/kernels/SimdSpmvKernel.cpp
+  src/kernels/SimdBsrSpmvKernel.cpp
   src/kernels/SellSpmvKernel.cpp
   src/engine/Runner.cpp
   src/engine/Reporter.cpp)

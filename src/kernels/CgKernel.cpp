@@ -1,23 +1,23 @@
 // SPDX-License-Identifier: CeCILL-B
 #include <slako/kernels/CgKernel.hpp>
 
+#include <KokkosSparse_spmv.hpp>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <iomanip>
 #include <map>
 #include <memory>
-#include <stdexcept>
-#include <string>
-#include <iomanip>
-#include <sstream>
-#include <KokkosSparse_spmv.hpp>
-#include <cstdint>
-#include <type_traits>
 #include <slako/kernels/BsrSimdCore.hpp>
-#include <slako/kernels/SimdUtil.hpp>
-#include <slako/kernels/WorkSchedule.hpp>
 #include <slako/kernels/CgBlas.hpp>
 #include <slako/kernels/KernelUtil.hpp>
+#include <slako/kernels/SimdUtil.hpp>
 #include <slako/kernels/TypeDispatch.hpp>
+#include <slako/kernels/WorkSchedule.hpp>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
 
 namespace slako {
 namespace {
@@ -29,14 +29,21 @@ struct CsrSpmv {
   using exec_space = Kokkos::DefaultExecutionSpace;
   using op_t = OperatorT<S, I, V>;
   using vec_t = typename op_t::vec_t;
-  using handle_t = KokkosSparse::SPMVHandle<exec_space, typename op_t::crs_t, vec_t, vec_t>;
+  using handle_t =
+      KokkosSparse::SPMVHandle<exec_space, typename op_t::crs_t, vec_t, vec_t>;
 
   static constexpr const char* kName = "cg_csr";
   static constexpr Format kFormat = Format::Csr;
 
-  void setup(const op_t&, const RunContext&) {
+  void setup(const op_t&, const RunContext& ctx) {
+    if (ctx.schedule != Schedule::Static)
+      throw std::runtime_error(
+          std::string("slako: ") + kName +
+          ": KokkosKernels' SpMV chooses its own schedule: schedule=" +
+          to_string(ctx.schedule) + " is not supported, use static");
     handle_ = std::make_unique<handle_t>(KokkosSparse::SPMV_DEFAULT);
   }
+  void add_metadata(std::map<std::string, std::string>&, const RunContext&) const {}
   void apply(const op_t& op, const vec_t& p, const vec_t& ap) {
     KokkosSparse::spmv(handle_.get(), "N", S{1}, op.csr(), p, S{0}, ap);
   }
@@ -50,14 +57,21 @@ struct BsrSpmv {
   using exec_space = Kokkos::DefaultExecutionSpace;
   using op_t = OperatorT<S, I, V>;
   using vec_t = typename op_t::vec_t;
-  using handle_t = KokkosSparse::SPMVHandle<exec_space, typename op_t::bsr_t, vec_t, vec_t>;
+  using handle_t =
+      KokkosSparse::SPMVHandle<exec_space, typename op_t::bsr_t, vec_t, vec_t>;
 
   static constexpr const char* kName = "cg_bsr";
   static constexpr Format kFormat = Format::Bsr;
 
-  void setup(const op_t&, const RunContext&) {
+  void setup(const op_t&, const RunContext& ctx) {
+    if (ctx.schedule != Schedule::Static)
+      throw std::runtime_error(
+          std::string("slako: ") + kName +
+          ": KokkosKernels' SpMV chooses its own schedule: schedule=" +
+          to_string(ctx.schedule) + " is not supported, use static");
     handle_ = std::make_unique<handle_t>(KokkosSparse::SPMV_DEFAULT);
   }
+  void add_metadata(std::map<std::string, std::string>&, const RunContext&) const {}
   void apply(const op_t& op, const vec_t& p, const vec_t& ap) {
     KokkosSparse::spmv(handle_.get(), "N", S{1}, op.bsr(), p, S{0}, ap);
   }
@@ -74,7 +88,8 @@ struct BsrSimdSpmvT {
   using op_t = OperatorT<S, I, V>;
   using vec_t = typename op_t::vec_t;
   using simd_t = std::conditional_t<
-      kScalar, Kokkos::Experimental::basic_simd<S, Kokkos::Experimental::simd_abi::scalar>,
+      kScalar,
+      Kokkos::Experimental::basic_simd<S, Kokkos::Experimental::simd_abi::scalar>,
       simd_of<S>>;
 
   static constexpr const char* kName = kScalar ? "cg_bsr_scalar" : "cg_bsr_simd";
@@ -84,10 +99,11 @@ struct BsrSimdSpmvT {
     block_ = ctx.block_size;
     const int width = kScalar ? 1 : simd_width<S>();
     if (width > block_ || block_ % width != 0)
-      throw std::runtime_error(
-          std::string("slako: ") + kName +
-          " needs simd_width <= block_size and block_size % simd_width == 0 (simd_width=" +
-          std::to_string(width) + ", block_size=" + std::to_string(block_) + ")");
+      throw std::runtime_error(std::string("slako: ") + kName +
+                               " needs simd_width <= block_size and block_size % "
+                               "simd_width == 0 (simd_width=" +
+                               std::to_string(width) +
+                               ", block_size=" + std::to_string(block_) + ")");
     bsr_simd::with_block_size(block_, [](auto) {});  // refuses an unsupported size now
     const auto& A = op.bsr();
     vals_cm_ = bsr_simd::repack_column_major_rows<V>(A.values, A.graph.row_map, block_);
@@ -101,6 +117,16 @@ struct BsrSimdSpmvT {
       constexpr int B = decltype(bc)::value;
       bsr_simd::bsr_simd_single<simd_t, B, S, I, V>(op.bsr(), vals_cm_, p, ap, sched_);
     });
+  }
+
+  void add_metadata(std::map<std::string, std::string>& md, const RunContext& ctx) const {
+    md["block_layout"] = "column_major";
+    md["simd_abi"] = kScalar ? "scalar" : "native";
+    md["simd_width"] = std::to_string(kScalar ? 1 : simd_width<S>());
+    md["schedule"] = to_string(ctx.schedule);
+    md["static_imbalance"] = std::to_string(sched_.static_imbalance());
+    if (ctx.schedule == Schedule::Balanced)
+      md["schedule_parts"] = std::to_string(sched_.parts());
   }
 
   int block_ = 0;
@@ -175,14 +201,14 @@ void CgKernel<S, I, V, P>::run() {
 
   S rr = cg::dot(r_, r_);
   const S rr0 = rr;
-  for (int it = 0; it < iters_; ++it) {      // fixed count, no early exit
-    spmv_.apply(op_, p_, ap_);               // ap = A p
+  for (int it = 0; it < iters_; ++it) {  // fixed count, no early exit
+    spmv_.apply(op_, p_, ap_);           // ap = A p
     const S alpha = rr / cg::dot(p_, ap_);
-    cg::axpy(alpha, p_, sol_);               // x += alpha p
-    cg::axpy(-alpha, ap_, r_);               // r -= alpha ap
+    cg::axpy(alpha, p_, sol_);  // x += alpha p
+    cg::axpy(-alpha, ap_, r_);  // r -= alpha ap
     const S rr_new = cg::dot(r_, r_);
     const S beta = rr_new / rr;
-    cg::xpay(r_, beta, p_);                  // p = r + beta p
+    cg::xpay(r_, beta, p_);  // p = r + beta p
     rr = rr_new;
   }
   Kokkos::fence();
@@ -208,6 +234,7 @@ std::map<std::string, std::string> CgKernel<S, I, V, P>::metadata() const {
   std::ostringstream res;
   res << std::scientific << std::setprecision(3) << rel_residual_;
   md["cg_rel_residual"] = res.str();  // recursive residual
+  spmv_.add_metadata(md, ctx_);
   for (const auto& kv : op_.reorder_metadata()) md.insert(kv);
   return md;
 }
@@ -225,15 +252,13 @@ struct CgFactory {
 }  // namespace
 
 SLAKO_REGISTER(KernelRegistry, "cg_csr",
-               "unpreconditioned CG, fixed iterations, CSR SpMV (KokkosKernels)",
-               [] {
+               "unpreconditioned CG, fixed iterations, CSR SpMV (KokkosKernels)", [] {
                  return std::unique_ptr<Kernel>(new TypeDispatchedKernel(
                      "cg_csr", &make_typed_kernel<CgFactory<CsrSpmv>>));
                });
 
 SLAKO_REGISTER(KernelRegistry, "cg_bsr",
-               "unpreconditioned CG, fixed iterations, BSR SpMV (KokkosKernels)",
-               [] {
+               "unpreconditioned CG, fixed iterations, BSR SpMV (KokkosKernels)", [] {
                  return std::unique_ptr<Kernel>(new TypeDispatchedKernel(
                      "cg_bsr", &make_typed_kernel<CgFactory<BsrSpmv>>));
                });

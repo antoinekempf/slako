@@ -31,6 +31,12 @@ rather than run a different experiment from the one you wrote
 | `experiments/matrix_families.yaml` | what padding costs on a regular grid and on a power-law graph: CSR, ELLPACK and SELL-C-sigma on stencils and R-MAT |
 | `experiments/sell_c_sigma.yaml` | what SELL-C-sigma padding costs and what sorting buys back, against CSR and plain ELLPACK, on an unstructured FEM operator |
 | `experiments/spmm_hand_rolled_kernels.yaml` | SpMM on `spmv`, `spmv_simd` and `spmv_sell` across the vector count and the layout of X and Y, on an unstructured FEM operator |
+| `experiments/v1_bsr_simd_dg_p1.yaml` | KokkosKernels' BSR 8x8 SpMV against the hand-rolled `spmv_bsr_simd`, on DG-Q1 operators across the cache regime |
+| `experiments/v1_bsr_scalar_dg_p1.yaml` (and `_rounds`) | the same with `spmv_bsr_simd` on the scalar ABI: what the layout brings without SIMD |
+| `experiments/v3_csr_simd_dg_p1.yaml` (and `_rounds`) | `spmv` on CSR and BSR, `spmv_simd` on CSR and `spmv_bsr_simd` on BSR, side by side on DG-Q1 |
+| `experiments/v4_cg_dg_p1.yaml` | 20 CG iterations with the KokkosKernels SpMV, CSR against BSR 8x8 |
+| `experiments/v5_cg_simd_dg_p1.yaml`, `v6_cg_simd_rounds.yaml` | the same with `cg_bsr_simd` added (V6: in three rounds) |
+| `experiments/v8_cg_scalar_rounds.yaml` | `cg_csr`, `cg_bsr`, `cg_bsr_simd` and `cg_bsr_scalar` on the two largest DG-Q1 meshes, in rounds |
 | `experiments/rcm_reordering.yaml` | what a reverse Cuthill-McKee ordering buys, on an unstructured FEM operator, from a random and from a sweep numbering |
 
 All are meant as templates. Read their comments: they explain the choice of
@@ -115,15 +121,31 @@ Every axis value is read as a string; `block_size: [4]` and `["4"]` are the same
 An axis you leave out takes its first/default value (`csr`, 1, `default`,
 `fp64`, `int32`, 1, `left`, `natural`; `sell_c` 8, `sell_sigma` 1).
 
-`schedule` applies to the three hand-rolled kernels; `arith` and `index_type` apply to every kernel; `num_vectors` and
+`schedule` applies to the hand-rolled kernels (and to `cg_bsr_simd`, `cg_bsr_scalar`); `arith` and `index_type` apply to every kernel; `num_vectors` and
 `vector_layout` to `spmv`, `spmv_simd` and `spmv_sell` (not `spmv_sell_simd`);
 `sell_c` and `sell_sigma` to the two SELL kernels. `spmv_sell_simd` also needs
-`sell_c` to be a multiple of the SIMD width. The cost model (`bytes_min`,
+`sell_c` to be a multiple of the SIMD width. `spmv_bsr_simd` and the CG kernels
+take one vector and the `default` algorithm; `spmv_bsr_simd`, `cg_bsr_simd` and
+`cg_bsr_scalar` need `bsr` with `block_size` 2, 4, 8 or 16, and a SIMD width that
+divides it (an 8-lane build refuses `block_size` 4). The CG kernels refuse `reorder`
+other than `natural`. The cost model (`bytes_min`,
 `bytes_max`) follows the widths of the operator that ran. A kernel you write
 must honour `arith`, `index_type` and `num_vectors` and report them in `metadata()`, or refuse
 them in `setup()`: asking for a value other than the default from a kernel that
 does neither fails the point instead of labelling fp64 single-vector numbers as
 fp32 or multi-vector ones.
+
+### Kernel parameters
+
+Passed as `kernels: [{name: ..., params: {...}}]`, read by the kernel only:
+
+| kernel | param | values | meaning |
+|---|---|---|---|
+| `spmv_bsr_simd` | `abi` | `native` (default), `scalar` | `scalar` runs the same repacked layout and loop on a 1-lane SIMD type. Give the two variants two experiments (or two names): the parameter is not part of `run_id` |
+| `cg_csr`, `cg_bsr`, `cg_bsr_simd`, `cg_bsr_scalar` | `iters` | positive integer, default 20 | CG iterations per run, always all of them (no convergence test). Only the time per iteration is meaningful; on an ill-conditioned operator the iterate is not a solution |
+
+A CG point verifies its iterate, not `A x`: point `verify.reference` at a CG kernel
+(`{kernel: cg_csr, format: csr, ...}`), as the shipped CG experiments do.
 
 ### Constraints
 

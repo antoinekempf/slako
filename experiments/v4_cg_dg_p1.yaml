@@ -1,11 +1,13 @@
-# SLAKO V1: BSR 8x8 SpMV on DG-Q1 (8 DOFs per cell), native KokkosKernels vs
-# hand-rolled Kokkos::simd, on A64FX. Same matrix, same machine, one kernel axis.
+# SLAKO V4: unpreconditioned CG (20 fixed iterations) on a DG-Q1 operator, with
+# the KokkosKernels SpMV on CSR (cg_csr) and on BSR 8x8 (cg_bsr). The BLAS-1 part
+# is shared, so the two differ by the SpMV only. Tuned on A64FX; runs anywhere.
 schema: slako/experiment/v1
 name: v4_dg_p1_cg
 
 description: >
-  BSR 8x8 SpMV on a DG-Q1 discretization (8 DOFs per cell, 7 blocks per block
-  row): KokkosKernels spmv vs spmv_bsr_simd, across the cache regime.
+  Unpreconditioned CG (20 fixed iterations) on a DG-Q1 operator (8 DOFs per cell,
+  7 blocks per block row): cg_csr vs cg_bsr (KokkosKernels SpMV), across the
+  cache regime.
 
 matrices:
   - {id: gen_p1_12, source: dg_structured, params: {nx: 12, ny: 12, nz: 12, p: 1}}

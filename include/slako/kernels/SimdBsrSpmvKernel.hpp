@@ -27,7 +27,6 @@ class SimdBsrSpmvKernel final : public Kernel {
   using op_t = OperatorT<Scalar, Index, Value>;
   using vec_t = typename op_t::vec_t;
   using vals_t = Kokkos::View<Value*, exec_space>;
-  bool scalar_abi_ = false;                  // params {abi: scalar}: one lane instead of the native width
 
   std::string name() const override { return "spmv_bsr_simd"; }
 
@@ -42,6 +41,7 @@ class SimdBsrSpmvKernel final : public Kernel {
   op_t op_;
   VectorBuffers<Scalar, Index, Value> buf_;  // x and y
   WorkSchedule<Index> sched_;                // block rows shared between threads
+  bool scalar_abi_ = false;                  // params {abi: scalar}: one lane, same loop
   vals_t vals_cm_;                           // nnzb * b * b, column-major blocks
   double repack_time_s_ = 0.0;
   Cost cost_;

@@ -1,11 +1,13 @@
-# SLAKO V1: BSR 8x8 SpMV on DG-Q1 (8 DOFs per cell), native KokkosKernels vs
-# hand-rolled Kokkos::simd, on A64FX. Same matrix, same machine, one kernel axis.
+# SLAKO V1, scalar control: as v1_bsr_simd_dg_p1.yaml, but spmv_bsr_simd runs with
+# the scalar SIMD ABI (abi: scalar): same repacked layout and loop, one lane. The
+# difference with V1 is what the SIMD width brings, not the layout.
 schema: slako/experiment/v1
-name: v1_dg_p1_bsr8_simd
+name: v1_dg_p1_bsr8_scalar
 
 description: >
   BSR 8x8 SpMV on a DG-Q1 discretization (8 DOFs per cell, 7 blocks per block
-  row): KokkosKernels spmv vs spmv_bsr_simd, across the cache regime.
+  row): KokkosKernels spmv vs spmv_bsr_simd with the scalar ABI, across the
+  cache regime.
 
 matrices:
   - {id: gen_p1_12, source: dg_structured, params: {nx: 12, ny: 12, nz: 12, p: 1}}

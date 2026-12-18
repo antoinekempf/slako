@@ -1,5 +1,6 @@
-# SLAKO V1: BSR 8x8 SpMV on DG-Q1 (8 DOFs per cell), native KokkosKernels vs
-# hand-rolled Kokkos::simd, on A64FX. Same matrix, same machine, one kernel axis.
+# SLAKO V1: BSR 8x8 SpMV on a DG-Q1 operator, KokkosKernels spmv against the
+# hand-rolled spmv_bsr_simd (blocks repacked column-major, SIMD across block rows).
+# Tuned on A64FX (SVE-512: 8 fp64 lanes = one block column); runs anywhere.
 schema: slako/experiment/v1
 name: v1_dg_p1_bsr8_simd
 

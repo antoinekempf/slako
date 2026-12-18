@@ -37,7 +37,7 @@ int main(int argc, char** argv) {
     ref->run();
     Kokkos::fence();
 
-    int ran = 0;
+    int ran = 0, scalar_ran = 0;
     for (const int b : {2, 4, 8}) {
       for (const char* abi : {"native", "scalar"}) {
         for (const auto arith : {Arith::Fp64, Arith::Mixed}) {
@@ -70,11 +70,15 @@ int main(int argc, char** argv) {
             if (std::string(abi) == "scalar") assert(meta.at("simd_width") == "1");
             assert(meta.count("repack_time_s"));
             ++ran;
+            if (std::string(abi) == "scalar") ++scalar_ran;
           }
         }
       }
     }
-    assert(ran >= 24);  // every scalar-ABI point runs, whatever the native width
+    // Every scalar-ABI point runs, whatever the native width. Native points run when the
+    // width fits in the block (all of them on 1- and 2-lane builds, 20 of 24 on AVX2).
+    assert(scalar_ran == 12);
+    assert(ran >= 12 + 4);  // block_size 8 fits any width up to 8 lanes
 
     // Refusals happen in setup(), with a message, not in run().
     slako::RunContext bad = base;

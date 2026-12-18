@@ -4,6 +4,8 @@ set(SLAKO_TESTS
   adaptive
   arith_index
   bandwidth
+  bsr_simd
+  cg
   core
   delaunay
   ell

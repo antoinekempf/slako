@@ -14,40 +14,22 @@ namespace slako::bsr_simd {
 
 // KokkosKernels stores each block row-major (LayoutRight). Repack to
 // column-major so that one block column is contiguous: out[K*b*b + c*b + r]
-// = in[K*b*b + r*b + c]. Parallel over blocks, so first touch follows the
-// same static partition as the compute loop.
-template <class V, class In>
-Kokkos::View<V*, Kokkos::DefaultExecutionSpace> repack_column_major(const In& in,
-                                                                    std::int64_t nnzb,
-                                                                    int b) {
+// = in[K*b*b + r*b + c]. Written one block row per iteration over the same
+// RangePolicy as the static SpMV loop, so that each thread first-touches the
+// pages it will read (NUMA).
+template <class V, class In, class RowMap>
+Kokkos::View<V*, Kokkos::DefaultExecutionSpace> repack_column_major_rows(
+    const In& in, const RowMap& row_map, int b) {
   using exec_space = Kokkos::DefaultExecutionSpace;
+  const std::int64_t n_rows = static_cast<std::int64_t>(row_map.extent(0)) - 1;
   Kokkos::View<V*, exec_space> out(
       Kokkos::view_alloc(Kokkos::WithoutInitializing, "slako::bsr_simd_vals"),
       in.extent(0));
   Kokkos::parallel_for(
-      "slako::bsr_simd_repack", Kokkos::RangePolicy<exec_space>(0, nnzb),
-      KOKKOS_LAMBDA(const std::int64_t K) {
-        const std::int64_t base = K * b * b;
-        for (int c = 0; c < b; ++c)
-          for (int r = 0; r < b; ++r) out(base + c * b + r) = in(base + r * b + c);
-      });
-  return out;
-}
-
-// Same repack, but written one block row per iteration over the same RangePolicy as the
-// Static SpMV loop, so that each thread first-touches the pages it will read (NUMA).
-template <class V, class In, class RowMap>
-Kokkos::View<V*, Kokkos::DefaultExecutionSpace> repack_column_major_rows(const In& in,
-                                                                         const RowMap& row_map,
-                                                                         int b) {
-  using exec_space = Kokkos::DefaultExecutionSpace;
-  const std::int64_t n_rows = static_cast<std::int64_t>(row_map.extent(0)) - 1;
-  Kokkos::View<V*, exec_space> out(
-      Kokkos::view_alloc(Kokkos::WithoutInitializing, "slako::bsr_simd_vals"), in.extent(0));
-  Kokkos::parallel_for(
       "slako::bsr_simd_repack_rows", Kokkos::RangePolicy<exec_space>(0, n_rows),
       KOKKOS_LAMBDA(const std::int64_t i) {
-        for (std::int64_t K = row_map(i); K < static_cast<std::int64_t>(row_map(i + 1)); ++K) {
+        for (std::int64_t K = row_map(i); K < static_cast<std::int64_t>(row_map(i + 1));
+             ++K) {
           const std::int64_t base = K * b * b;
           for (int c = 0; c < b; ++c)
             for (int r = 0; r < b; ++r) out(base + c * b + r) = in(base + r * b + c);
@@ -115,10 +97,18 @@ void bsr_simd_single(const typename OperatorT<S, I, V>::bsr_t& A,
 template <class F>
 void with_block_size(int b, F&& f) {
   switch (b) {
-    case 2:  f(std::integral_constant<int, 2>{});  break;
-    case 4:  f(std::integral_constant<int, 4>{});  break;
-    case 8:  f(std::integral_constant<int, 8>{});  break;
-    case 16: f(std::integral_constant<int, 16>{}); break;
+    case 2:
+      f(std::integral_constant<int, 2>{});
+      break;
+    case 4:
+      f(std::integral_constant<int, 4>{});
+      break;
+    case 8:
+      f(std::integral_constant<int, 8>{});
+      break;
+    case 16:
+      f(std::integral_constant<int, 16>{});
+      break;
     default:
       throw std::runtime_error(
           "slako: the SIMD BSR kernels support block_size in {2, 4, 8, 16}");

@@ -21,7 +21,7 @@ specific to it: any MatrixMarket operator works.
 | arithmetic | fp64, fp32, mixed (fp32 matrix, fp64 vectors) | Ozaki splitting |
 | index width | int32, int64 | |
 | ordering | natural, RCM, random, degree (all on the graph of blocks for BSR) | nested dissection |
-| kernel | SpMV, SpMM (several right-hand sides) | SpGEMM, CG, preconditioners |
+| kernel | SpMV, SpMM (several right-hand sides), unpreconditioned CG | SpGEMM, preconditioners |
 | parallelism | single node | MPI |
 
 Kernels registered today:
@@ -33,13 +33,20 @@ Kernels registered today:
 - `spmv_sell`: a hand-rolled SELL-C-sigma SpMV. KokkosKernels 5.2.2 only has a
   single-slice ELLPACK, which is the `ell` format and the one-slice limit of `sell`.
 - `spmv_sell_simd`: the same SELL loop with explicit `Kokkos::simd`, one vector.
+- `spmv_bsr_simd`: a hand-rolled BSR SpMV with explicit `Kokkos::simd`, blocks
+  repacked column-major so that SIMD runs across the rows of a block (block sizes
+  2, 4, 8, 16; `params: {abi: scalar}` runs the same loop on one lane).
+- `cg_csr`, `cg_bsr`, `cg_bsr_simd`, `cg_bsr_scalar`: unpreconditioned CG with a
+  fixed iteration count, the same BLAS-1 code around four SpMVs (KokkosKernels on
+  CSR and on BSR, `spmv_bsr_simd`'s loop native and on the scalar ABI), so the
+  variants differ by the SpMV only.
 
-The two SIMD kernels are scalar loops on a Kokkos built without an architecture flag
+The SIMD kernels are scalar loops on a Kokkos built without an architecture flag
 (`simd_width: 1` in the record): build Kokkos for the machine to compare them.
 
 **Platforms.** Linux is the target (x86_64 and aarch64, workstation or
 cluster). Validated execution spaces: Serial and OpenMP. GPU backends (CUDA,
-HIP, SYCL) are not tested; the two SIMD kernels in particular are host-only. macOS builds
+HIP, SYCL) are not tested; the hand-rolled SIMD kernels in particular are host-only. macOS builds
 and runs but is a development platform: some provenance fields
 (`cpu_model`, `llc_bytes`) may be reported as unknown there.
 
@@ -101,7 +108,7 @@ considerably; they change nothing about the results.
   specific `Kokkos_ARCH_*` for your CPU). Without an architecture flag Kokkos
   still works and still verifies, but its numbers describe a generic build, and
   `spmv_simd` silently degrades to a scalar loop (`simd_width: 1` in the
-  record). Kokkos and KokkosKernels versions and the execution space are
+  record), as do `spmv_sell_simd`, `spmv_bsr_simd` and `cg_bsr_simd`. Kokkos and KokkosKernels versions and the execution space are
   recorded on every line, so a result states what it was measured against.
 - **No OpenMP in your compiler** (Apple clang, for one)? Build Serial only, or
   install `libomp` and add
@@ -316,7 +323,9 @@ Version 0.2.0: a single-node SpMV and SpMM benchmark over CSR, BSR, ELLPACK and
 SELL-C-sigma, with fp64 and fp32 values, 32- and 64-bit indices, four orderings, a
 shuffled sweep order with rounds, a record of the CPU's actual speed around every
 measurement, and a verification that cannot pass by omission; generated reproducible
-test operators. What changed, what is compatible and the known limitations are in
+test operators. Since 0.2.0 (unreleased): a hand-rolled SIMD BSR SpMV and
+fixed-iteration CG kernels, a load-balancing `schedule` axis, mixed precision and
+the cost of the timer measured on every run. What changed, what is compatible and the known limitations are in
 [CHANGELOG.md](CHANGELOG.md).
 
 ## Contributing

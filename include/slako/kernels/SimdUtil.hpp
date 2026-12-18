@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: CeCILL-B
 #pragma once
-#include <type_traits>
-#include <cstdint>
 #include <Kokkos_SIMD.hpp>
+#include <cstdint>
+#include <type_traits>
 
 namespace slako {
 
@@ -50,10 +50,9 @@ inline constexpr bool kSameAbiIndexExists =
     detail::is_complete<same_abi_index_simd_t<S, I>>::value;
 
 template <class S, class I>
-using simd_index_of =
-    std::conditional_t<kSameAbiIndexExists<S, I>, same_abi_index_simd_t<S, I>,
-                       Kokkos::Experimental::basic_simd<wide_index_t<S>,
-                                                        typename simd_of<S>::abi_type>>;
+using simd_index_of = std::conditional_t<
+    kSameAbiIndexExists<S, I>, same_abi_index_simd_t<S, I>,
+    Kokkos::Experimental::basic_simd<wide_index_t<S>, typename simd_of<S>::abi_type>>;
 
 // Whether the x entries are fetched with Kokkos' own gather, or lane by lane.
 // Kokkos 5.2.2 has no usable gather for float on AVX2 (the fp32 and 32-bit

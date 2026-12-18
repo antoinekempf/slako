@@ -75,9 +75,11 @@ df = df.sort_values("provenance.timestamp_utc").drop_duplicates(
 | `num_vectors`, `vector_layout` | `spmv`, `spmv_simd`, `spmv_sell` | right-hand sides the point ran with and the layout of X and Y (the layout is meaningless for one vector) |
 | `arith`, `index_type` | `spmv`, `spmv_simd` | the value and index widths the point actually ran with, as opposed to the ones the config asked for |
 | `seed` | all kernels | seed of the random input vector, fixed so runs are comparable |
-| `simd_width` | `spmv_simd`, `spmv_sell_simd` | lanes of the SIMD type this build chose. **1 means the kernel ran scalar**: Kokkos was built without an architecture flag, and a comparison against `spmv` is not a SIMD comparison |
+| `simd_width` | `spmv_simd`, `spmv_sell_simd`, `spmv_bsr_simd`, `cg_bsr_simd`, `cg_bsr_scalar` | lanes of the SIMD type this build chose. **1 means the kernel ran scalar**: Kokkos was built without an architecture flag, and a comparison against `spmv` is not a SIMD comparison |
 | `simd_gather` | `spmv_simd`, `spmv_sell_simd` | `native` when `x` is fetched with Kokkos' gather (fp64), `emulated` when it is loaded lane by lane (fp32: Kokkos 5.2.2 has no usable fp32 gather on AVX2). Not the same kernel: keep it in mind when comparing fp32 and fp64 timings of `spmv_simd` |
 | `schedule`, `static_imbalance`, `schedule_parts` | the hand-rolled kernels | how rows were shared between threads; how unbalanced an equal-rows split is on this matrix at this thread count (the busiest thread's entries over the mean: 1 is perfect, 3 means 3x its share), whatever schedule ran; and the parts handed out by `balanced`. `static_imbalance` is structural, so it is readable without any timing |
+| `block_layout`, `simd_abi`, `repack_time_s` | `spmv_bsr_simd` (the first two also `cg_bsr_simd`, `cg_bsr_scalar`) | the blocks as the kernel reads them (`column_major`), the SIMD type (`native` or `scalar`), and the time `setup()` spent repacking them, which is not in the timed region |
+| `cg_iters`, `cg_rel_residual`, `cg_blas1` | the CG kernels | iterations per run; the recursive residual `||r|| / ||b||` after the last run (a check that CG converged on this operator, not a timing); `unfused` BLAS-1 |
 | `reorder_time_s` | when `reorder` is not `natural` | time to compute and apply the ordering |
 | `reorder_seed` | when `reorder` is `random` | seed of the random permutation |
 | `profile_bandwidth_reordered` | when `reorder` is not `natural` | profile bandwidth after reordering, to compare with `matrix_stats.profile_bandwidth` |
@@ -255,7 +257,7 @@ To compare machines or builds, concatenate their files and group by
    governor keeps it fixed.
 3. `working_set_bytes` is well above `llc_bytes`, if you mean to say something
    about memory bandwidth.
-4. For `spmv_simd` and `spmv_sell_simd`, `simd_width` is greater than 1: with 1 they
+4. For the SIMD kernels (`spmv_simd`, `spmv_sell_simd`, `spmv_bsr_simd`, `cg_bsr_simd`), `simd_width` is greater than 1: with 1 they
    are scalar loops, and a comparison against the other kernels is not a SIMD
    comparison. Kokkos has to be built for the machine (`-DKokkos_ARCH_NATIVE=ON`).
 5. The Kokkos you measured against was built for this machine (see the README),

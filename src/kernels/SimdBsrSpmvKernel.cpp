@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: CeCILL-B
-#include <slako/kernels/SimdBsrSpmvKernel.hpp>
-#include <slako/kernels/BsrSimdCore.hpp>
+#include <Kokkos_SIMD.hpp>
 #include <chrono>
 #include <cstdint>
-#include <stdexcept>
-#include <type_traits>
 #include <map>
+#include <slako/kernels/BsrSimdCore.hpp>
+#include <slako/kernels/SimdBsrSpmvKernel.hpp>
+#include <stdexcept>
 #include <string>
-#include <Kokkos_SIMD.hpp>
+#include <type_traits>
 
 #include <slako/kernels/KernelUtil.hpp>
 #include <slako/kernels/SimdUtil.hpp>
@@ -33,12 +33,14 @@ void SimdBsrSpmvKernel<S, I, V>::setup(const RunContext& ctx) {
         "slako: spmv_bsr_simd param abi must be native or scalar (got " + abi + ")");
   scalar_abi_ = (abi == "scalar");
   const int b = ctx.block_size;
+  with_block_size(b, [](auto) {});  // refuses an unsupported size here, not in run()
   const int width = scalar_abi_ ? 1 : simd_width<S>();
   // One SIMD vector must fit in one block column, and tile it exactly.
   if (width > b || b % width != 0)
-    throw std::runtime_error("slako: spmv_bsr_simd needs simd_width <= block_size and "
-                             "block_size % simd_width == 0 (simd_width=" +
-                             std::to_string(width) + ", block_size=" + std::to_string(b) + ")");
+    throw std::runtime_error(
+        "slako: spmv_bsr_simd needs simd_width <= block_size and "
+        "block_size % simd_width == 0 (simd_width=" +
+        std::to_string(width) + ", block_size=" + std::to_string(b) + ")");
 
   ctx_ = ctx;
   op_ = op_t::build(*ctx.matrix, Format::Bsr, b, ctx.reorder, ctx.seed);
@@ -64,9 +66,11 @@ void SimdBsrSpmvKernel<S, I, V>::run() {
   with_block_size(ctx_.block_size, [&](auto bc) {
     constexpr int B = decltype(bc)::value;
     if (scalar_abi_)
-      bsr_simd_single<scalar_simd_t, B, S, I, V>(op_.bsr(), vals_cm_, buf_.x(), buf_.y(), sched_);
+      bsr_simd_single<scalar_simd_t, B, S, I, V>(op_.bsr(), vals_cm_, buf_.x(), buf_.y(),
+                                                 sched_);
     else
-      bsr_simd_single<simd_of<S>, B, S, I, V>(op_.bsr(), vals_cm_, buf_.x(), buf_.y(), sched_);
+      bsr_simd_single<simd_of<S>, B, S, I, V>(op_.bsr(), vals_cm_, buf_.x(), buf_.y(),
+                                              sched_);
   });
 }
 

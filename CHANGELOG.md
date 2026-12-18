@@ -8,6 +8,24 @@ compatible bumps its schema, not just the release number.
 ## Unreleased
 
 **Added**
+- `spmv_bsr_simd`: a hand-rolled BSR SpMV with explicit `Kokkos::simd`. `setup()` repacks
+  every block column-major (timed, reported as `repack_time_s`, never inside `run()`), so
+  that one block column is a contiguous SIMD load multiplied by one broadcast entry of `x`:
+  SIMD across the rows of a block, one accumulator per block column, no gather and no
+  horizontal reduction per block. Block sizes 2, 4, 8 and 16, with a SIMD width that
+  divides the block size; `fp64`, `fp32` and `mixed`; the `schedule` axis.
+  `params: {abi: scalar}` runs the same layout and loop on one lane, to separate what the
+  SIMD width brings from what the layout brings. Records `block_layout`, `simd_abi`,
+  `simd_width`. `experiments/v1_*.yaml`, `experiments/v3_*.yaml`.
+- Unpreconditioned conjugate gradient with a fixed iteration count (`params: {iters: N}`,
+  20 by default, no early exit), from `x = 0` on every run, as four kernels that differ
+  by their SpMV only: `cg_csr` and `cg_bsr` (KokkosKernels), `cg_bsr_simd` and
+  `cg_bsr_scalar` (the loop of `spmv_bsr_simd`, native and scalar ABI). The BLAS-1
+  operations are shared and deliberately unfused (`cg_blas1: unfused`). The cost model
+  is the SpMV's plus 12 vector passes per iteration. Records `cg_iters` and
+  `cg_rel_residual` (the recursive residual after the last run). CG needs an SPD
+  operator, such as `dg_structured`; verify it against `cg_csr`, not `spmv`.
+  `experiments/v4_*.yaml` to `v8_*.yaml`.
 - `schedule` axis (`static`, `dynamic`, `balanced`) for the hand-rolled kernels (`spmv_simd`,
   `spmv_sell`, `spmv_sell_simd`): how rows (or slices) are shared between threads. A plain
   parallel loop gives every thread the same number of rows, so on a matrix with a few enormous

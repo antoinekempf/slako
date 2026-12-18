@@ -89,6 +89,30 @@ then it is a scalar loop under another name.
 `C` is limited to 64 (a fixed array of partial sums per slice). Only host
 execution spaces have been run, though the kernel uses plain Kokkos.
 
+## The SIMD BSR kernel repacks its blocks
+
+KokkosKernels stores a BSR block row-major. Vectorising that across a block row
+means a horizontal reduction per block, or a gather. `spmv_bsr_simd` instead
+repacks every block column-major once, in `setup()`, so that one block column is
+a contiguous SIMD load and the product is `acc[c] += column_c * broadcast(x_c)`:
+one accumulator per block column, independent FMA chains, summed once per block
+row. With 8x8 fp64 blocks on a 512-bit machine one column is one register. The
+repack is part of the optimisation, so it is measured (`repack_time_s`) but never
+timed with the SpMV, and it runs over the same static split as the SpMV so that
+pages are first touched by the thread that reads them. The loop lives in
+`kernels/BsrSimdCore.hpp`, shared with the CG kernels. `abi: scalar` instantiates
+it with Kokkos' 1-lane SIMD type: same layout, same loop, no SIMD, which isolates
+what the width brings.
+
+## CG compares SpMVs, not solvers
+
+`cg_csr`, `cg_bsr`, `cg_bsr_simd` and `cg_bsr_scalar` are one class
+(`CgKernel`) parametrised by an SpMV policy; the BLAS-1 part (`kernels/CgBlas.hpp`)
+is the same plain Kokkos loops for all, unfused, so the four differ by the SpMV
+only. The iteration count is fixed and there is no convergence test, so every
+run does the same work, which is what a timing needs. It is not a solver study:
+no preconditioner, no restart, and the iterate is verified against `cg_csr`'s.
+
 ## SpMM is a path of each kernel, not a kernel
 
 `num_vectors` > 1 makes `spmv` hand KokkosKernels rank-2 views, and `spmv_simd`

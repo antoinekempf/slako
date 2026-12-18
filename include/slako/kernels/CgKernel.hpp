@@ -48,10 +48,10 @@ class CgKernel final : public Kernel {
   op_t op_;
   VectorBuffers<Scalar, Index, Value> buf_;  // x() is the right-hand side b
   SpmvPolicy<Scalar, Index, Value> spmv_;
-  vec_t sol_, r_, p_, ap_;                   // x, r, p, A p
+  vec_t sol_, r_, p_, ap_;  // x, r, p, A p
   int iters_ = 20;
-  double rel_residual_ = 0.0;                // ||r|| / ||b|| after the last run()
-  mutable result_view_t sol64_;              // fp64 copy of sol_, if Scalar != fp64
+  double rel_residual_ = 0.0;    // ||r|| / ||b|| after the last run()
+  mutable result_view_t sol64_;  // fp64 copy of sol_, if Scalar != fp64
   Cost cost_;
 };
 

@@ -12,6 +12,23 @@
 
 namespace slako {
 
+// True when the kernels run on a device of their own (HIP, CUDA, SYCL) rather than on
+// the host's cores.
+inline constexpr bool kOnGpu =
+    !std::is_same_v<Kokkos::DefaultExecutionSpace, Kokkos::DefaultHostExecutionSpace>;
+
+// KokkosKernels 5.2.2's BSR SpMV has a GPU path of its own, whose block GEMV takes the
+// matrix values and the vectors in one type only: with V != S it does not compile there.
+// On the host it does.
+template <class S, class V>
+inline constexpr bool kNativeBsrSpmv = std::is_same_v<S, V> || !kOnGpu;
+
+inline constexpr const char* kNoMixedBsrOnGpu =
+    "slako: KokkosKernels' BSR SpMV needs the matrix and the vectors in one precision on "
+    "a GPU (its block GEMV does not compile otherwise): with arith=mixed use the csr, "
+    "ell "
+    "or sell formats";
+
 // The input vector of a sweep point, in the point's own scalar type.
 //
 // It is ALWAYS drawn in fp64 and then converted. Drawing in fp32 would give a

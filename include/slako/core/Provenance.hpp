@@ -20,6 +20,9 @@ struct Provenance {
   // No hostname on purpose: result files are meant to be shared, and a machine
   // name identifies the site. cpu_model and exec_space say what is needed.
   std::string exec_space, cpu_model, timestamp_utc;
+  // The GPU the kernels ran on, "none" for a host build: exec_space alone reads "HIP" on
+  // an MI250X and on an MI300A. hsa_xnack because page migration changes AMD timings.
+  std::string gpu_model, hsa_xnack;
   // OpenMP placement is not visible through Kokkos but changes results by
   // large factors on a dual-socket machine. Two runs at the same thread count,
   // one pinned and one not, must not be indistinguishable in the archive.

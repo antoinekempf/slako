@@ -15,6 +15,7 @@
 #include <slako/engine/ExperimentSpec.hpp>
 #include <slako/engine/Runner.hpp>
 #include <slako/kernels/Kernel.hpp>
+#include <slako/kernels/KernelUtil.hpp>
 
 namespace {
 
@@ -97,6 +98,9 @@ int main(int argc, char** argv) {
                {Shape{Format::Csr, 1}, Shape{Format::Bsr, 4}, Shape{Format::Bsr, 2}}) {
             // spmv_simd is CSR only: it must refuse BSR, not mishandle it.
             if (std::string(kernel) == "spmv_simd" && s.format != Format::Csr) continue;
+            // KokkosKernels' BSR cannot mix precisions on a GPU (see KernelUtil.hpp).
+            if (slako::kOnGpu && p.arith == Arith::Mixed && s.format == Format::Bsr)
+              continue;
 
             slako::RunContext ctx = base;
             ctx.arith = p.arith;

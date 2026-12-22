@@ -69,11 +69,13 @@ struct BsrSpmv {
           std::string("slako: ") + kName +
           ": KokkosKernels' SpMV chooses its own schedule: schedule=" +
           to_string(ctx.schedule) + " is not supported, use static");
+    if (!kNativeBsrSpmv<S, V>) throw std::runtime_error(kNoMixedBsrOnGpu);
     handle_ = std::make_unique<handle_t>(KokkosSparse::SPMV_DEFAULT);
   }
   void add_metadata(std::map<std::string, std::string>&, const RunContext&) const {}
   void apply(const op_t& op, const vec_t& p, const vec_t& ap) {
-    KokkosSparse::spmv(handle_.get(), "N", S{1}, op.bsr(), p, S{0}, ap);
+    if constexpr (kNativeBsrSpmv<S, V>)
+      KokkosSparse::spmv(handle_.get(), "N", S{1}, op.bsr(), p, S{0}, ap);
   }
 
   std::unique_ptr<handle_t> handle_;

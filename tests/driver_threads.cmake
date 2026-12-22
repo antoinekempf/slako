@@ -67,6 +67,12 @@ if(SPACE STREQUAL "Serial")
   if(NOT n1 EQUAL 1)
     message(FATAL_ERROR "expected one record at concurrency 1, got ${n1}")
   endif()
+elseif(NOT SPACE MATCHES "^(OpenMP|Threads|HPX)$")
+  # A GPU: the host's thread count is not what is measured, refused with the reason.
+  run_engine(rc err run "${WORKDIR}/exp.yaml" --threads 1,2)
+  if(rc EQUAL 0 OR NOT err MATCHES "GPU")
+    message(FATAL_ERROR "a GPU build should refuse --threads (rc=${rc}): ${err}")
+  endif()
 else()
   # One process per count, appending to the same file, each with its own concurrency.
   run_engine(rc err run "${WORKDIR}/exp.yaml" --threads 1,2)

@@ -14,6 +14,7 @@
 #include <slako/core/Types.hpp>
 #include <slako/format/Operator.hpp>
 #include <slako/kernels/Kernel.hpp>
+#include <slako/kernels/KernelUtil.hpp>
 
 namespace {
 
@@ -122,6 +123,8 @@ int main(int argc, char** argv) {
       const auto ref_y = run_point("spmv", base)->result();
       const bool is_exact = mat == &exact;
       for (const Case& c : cases) {
+        // KokkosKernels' BSR cannot mix precisions on a GPU: refused, see below.
+        if (slako::kOnGpu && c.format == Format::Bsr) continue;
         for (const auto index : {IndexType::Int32, IndexType::Int64}) {
           for (const auto reorder : {Reorder::Natural, Reorder::Rcm}) {
             slako::RunContext ctx = base;
@@ -166,9 +169,10 @@ int main(int argc, char** argv) {
       bsr.block_size = 4;
       bsr.num_vectors = 2;
       assert(throws("spmv", bsr));
-      // ...but one vector is fine, and so is the same SpMM in the other precisions.
+      // ...but one vector is fine (on the host only), and so is the same SpMM in the
+      // other precisions.
       bsr.num_vectors = 1;
-      assert(!throws("spmv", bsr));
+      assert(throws("spmv", bsr) == slako::kOnGpu);
       bsr.num_vectors = 2;
       bsr.arith = Arith::Fp64;
       assert(!throws("spmv", bsr));

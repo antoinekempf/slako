@@ -142,6 +142,13 @@ int run_thread_sweep(const char* argv0, const Options& o) {
       return 1;
     }
   }
+  if constexpr (!std::is_same_v<Kokkos::DefaultExecutionSpace,
+                                Kokkos::DefaultHostExecutionSpace>) {
+    std::cerr << "slako: this build measures on the GPU ("
+              << Kokkos::DefaultExecutionSpace::name()
+              << "): the host's thread count changes nothing, so --threads is refused\n";
+    return 1;
+  }
   const unsigned hw = std::thread::hardware_concurrency();
   for (int n : counts)
     if (hw && static_cast<unsigned>(n) > hw)

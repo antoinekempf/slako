@@ -80,7 +80,7 @@ class SpmvMultiVectorImpl final : public MultiVectorPath {
     return buf_.result([&](const vec_t& x, const vec_t& y) {
       if (ctx_.format == Format::Csr)
         KokkosSparse::spmv(&h_csr, "N", S{1}, op_.csr(), x, S{0}, y);
-      else
+      else if constexpr (kNativeBsrSpmv<S, V>)
         KokkosSparse::spmv(&h_bsr, "N", S{1}, op_.bsr(), x, S{0}, y);
     });
   }
@@ -135,6 +135,8 @@ void SpmvKernel<S, I, V>::setup(const RunContext& ctx) {
           "slako: KokkosKernels' SellMatrix SpMV has no algorithm choice: format=ell "
           "needs spmv_algorithm=default");
   }
+  if (ctx.format == Format::Bsr && !kNativeBsrSpmv<S, V>)
+    throw std::runtime_error(kNoMixedBsrOnGpu);
   op_ = op_t::build(*ctx.matrix, ctx.format, ctx.block_size, ctx.reorder, ctx.seed);
 
   // SpMM: the multi-vector path owns its own X and Y, handles and checks. A
@@ -179,9 +181,11 @@ void SpmvKernel<S, I, V>::run() {
   // KokkosSparse_spmv.hpp): .get() on the unique_ptr, no dereference.
   if (ctx_.format == Format::Csr)
     KokkosSparse::spmv(h_csr_.get(), "N", S{1}, op_.csr(), buf_.x(), S{0}, buf_.y());
-  else if (ctx_.format == Format::Bsr)
-    KokkosSparse::spmv(h_bsr_.get(), "N", S{1}, op_.bsr(), buf_.x(), S{0}, buf_.y());
-  else
+  else if (ctx_.format == Format::Bsr) {
+    // setup() has refused the case that does not compile.
+    if constexpr (kNativeBsrSpmv<S, V>)
+      KokkosSparse::spmv(h_bsr_.get(), "N", S{1}, op_.bsr(), buf_.x(), S{0}, buf_.y());
+  } else
     KokkosSparse::Experimental::spmv(exec_space(), "N", S{1}, op_.ell(), buf_.x(), S{0},
                                      buf_.y());
 }

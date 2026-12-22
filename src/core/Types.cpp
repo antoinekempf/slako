@@ -15,7 +15,8 @@ const std::map<Format, std::string>& table() {
   static const std::map<Format, std::string> t{{Format::Csr, "csr"},
                                                {Format::Bsr, "bsr"},
                                                {Format::Sell, "sell"},
-                                               {Format::Ell, "ell"}};
+                                               {Format::Ell, "ell"},
+                                               {Format::Bell, "bell"}};
   return t;
 }
 

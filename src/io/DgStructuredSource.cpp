@@ -35,7 +35,9 @@ int param_int(const std::map<std::string, std::string>& p, const std::string& ke
 // Structure, matching a standard DG assembler's layout (and this project's
 // driving use case, the neutron-diffusion operator -- see data/README.md):
 //   - cells numbered lexicographically, ic = i + nx*(j + ny*k)
-//   - (p+1)^3 DOFs per cell, contiguous: dof = ic * n_basis + local
+//   - n_basis DOFs per cell, contiguous: dof = ic * n_basis + local, with
+//     n_basis = (p+1)^3 for the tensor basis Q_p (`basis: qk`, the default) and
+//     (p+1)(p+2)(p+3)/6 for the full-degree basis P_p (`basis: pk`): 4 for P1, 10 for P2
 //   - coupling to face neighbours only (6 in 3D), no edges or corners
 //   - every block is dense n_basis x n_basis, column indices sorted by cell
 //
@@ -62,7 +64,15 @@ class DgStructuredSource final : public MatrixSource {
     if (nx <= 0 || ny <= 0 || nz <= 0 || p < 0)
       throw std::runtime_error("slako: matrix '" + id + "': nx, ny, nz must be > 0");
 
-    const int nb = (p + 1) * (p + 1) * (p + 1);  // DOFs per cell, 3D
+    const auto it = params.find("basis");
+    const std::string basis = it == params.end() ? "qk" : it->second;
+    if (basis != "qk" && basis != "pk")
+      throw std::runtime_error("slako: matrix '" + id +
+                               "': basis must be 'qk' or 'pk' (got '" + basis + "')");
+
+    // DOFs per cell, 3D.
+    const int nb =
+        basis == "pk" ? (p + 1) * (p + 2) * (p + 3) / 6 : (p + 1) * (p + 1) * (p + 1);
     const ordinal_t n_cells = static_cast<ordinal_t>(nx) * ny * nz;
     const ordinal_t n_rows = n_cells * nb;
     const ordinal_t nxy = static_cast<ordinal_t>(nx) * ny;
@@ -155,7 +165,7 @@ class DgStructuredSource final : public MatrixSource {
 }  // namespace
 
 SLAKO_REGISTER(MatrixSourceRegistry, "dg_structured",
-               "structured DG operator, params: nx ny nz p",
+               "structured DG operator, params: nx ny nz p basis=qk|pk",
                [] { return std::unique_ptr<MatrixSource>(new DgStructuredSource()); })
 
 }  // namespace slako

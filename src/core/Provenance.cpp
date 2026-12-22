@@ -67,6 +67,25 @@ std::string utc_now() {
   return buf;
 }
 
+// Name of the device Kokkos uses, "none" on a host build.
+std::string read_gpu_model() {
+#if defined(KOKKOS_ENABLE_HIP)
+  hipDeviceProp_t prop;
+  if (hipGetDeviceProperties(&prop, Kokkos::HIP().hip_device()) != hipSuccess)
+    return "unknown";
+  return std::string(prop.name) + " (" + prop.gcnArchName + ")";
+#elif defined(KOKKOS_ENABLE_CUDA)
+  cudaDeviceProp prop;
+  if (cudaGetDeviceProperties(&prop, Kokkos::Cuda().cuda_device()) != cudaSuccess)
+    return "unknown";
+  return prop.name;
+#elif defined(KOKKOS_ENABLE_SYCL)
+  return "unknown";
+#else
+  return "none";
+#endif
+}
+
 std::string env_or_unset(const char* name) {
   const char* v = std::getenv(name);
   return v ? v : "(unset)";
@@ -87,6 +106,8 @@ const Provenance& Provenance::capture() {
     x.exec_space = Kokkos::DefaultExecutionSpace::name();
     x.concurrency = Kokkos::DefaultExecutionSpace().concurrency();
     x.cpu_model = read_cpu_model();
+    x.gpu_model = read_gpu_model();
+    x.hsa_xnack = env_or_unset("HSA_XNACK");
     x.timestamp_utc = utc_now();
 #ifdef _SC_LEVEL3_CACHE_SIZE
     // glibc-specific: not declared on non-Linux libcs (e.g. macOS). llc_bytes
@@ -118,6 +139,8 @@ std::map<std::string, std::string> Provenance::as_map() const {
           {"kokkos_kernels_version", kokkos_kernels_version},
           {"exec_space", exec_space},
           {"cpu_model", cpu_model},
+          {"gpu_model", gpu_model},
+          {"hsa_xnack", hsa_xnack},
           {"timestamp_utc", timestamp_utc},
           {"concurrency", std::to_string(concurrency)},
           {"omp_num_threads", omp_num_threads},

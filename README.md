@@ -17,7 +17,7 @@ specific to it: any MatrixMarket operator works.
 
 | Axis | Now | Planned |
 |---|---|---|
-| format | CSR, BSR, ELLPACK, SELL-C-sigma | hybrid |
+| format | CSR, BSR, ELLPACK, SELL-C-sigma, block ELLPACK | hybrid |
 | arithmetic | fp64, fp32, mixed (fp32 matrix, fp64 vectors) | Ozaki splitting |
 | index width | int32, int64 | |
 | ordering | natural, RCM, random, degree (all on the graph of blocks for BSR) | nested dissection |
@@ -36,6 +36,9 @@ Kernels registered today:
 - `spmv_bsr_simd`: a hand-rolled BSR SpMV with explicit `Kokkos::simd`, blocks
   repacked column-major so that SIMD runs across the rows of a block (block sizes
   2, 4, 8, 16; `params: {abi: scalar}` runs the same loop on one lane).
+- `spmv_bell`, `spmv_bell_team`: a hand-rolled block ELLPACK SpMV written for GPUs, one
+  thread per row, or teams of `params: {team_cells: N}` block rows that share their `x`
+  entries through scratch memory.
 - `cg_csr`, `cg_bsr`, `cg_bsr_simd`, `cg_bsr_scalar`: unpreconditioned CG with a
   fixed iteration count, the same BLAS-1 code around four SpMVs (KokkosKernels on
   CSR and on BSR, `spmv_bsr_simd`'s loop native and on the scalar ABI), so the
@@ -45,8 +48,9 @@ The SIMD kernels are scalar loops on a Kokkos built without an architecture flag
 (`simd_width: 1` in the record): build Kokkos for the machine to compare them.
 
 **Platforms.** Linux is the target (x86_64 and aarch64, workstation or
-cluster). Validated execution spaces: Serial and OpenMP. GPU backends (CUDA,
-HIP, SYCL) are not tested; the hand-rolled SIMD kernels in particular are host-only. macOS builds
+cluster). Validated execution spaces: Serial, OpenMP and HIP (AMD MI250X
+and MI300A, ROCm 6.4). CUDA and SYCL are not tested. On a GPU the SIMD kernels run on one
+lane and say nothing of interest. macOS builds
 and runs but is a development platform: some provenance fields
 (`cpu_model`, `llc_bytes`) may be reported as unknown there.
 
@@ -114,7 +118,11 @@ considerably; they change nothing about the results.
   install `libomp` and add
   `-DOpenMP_ROOT=/opt/homebrew/opt/libomp -DOpenMP_CXX_FLAGS="-Xpreprocessor;-fopenmp;-I/opt/homebrew/opt/libomp/include" -DOpenMP_CXX_LIB_NAMES=omp -DOpenMP_omp_LIBRARY=/opt/homebrew/opt/libomp/lib/libomp.dylib`
   to the Kokkos configure (tested on an M2).
-- GPU backends are not tested.
+- **AMD GPU:** compile Kokkos, KokkosKernels and SLAKO with `-DCMAKE_CXX_COMPILER=hipcc`,
+  Kokkos with `-DKokkos_ENABLE_HIP=ON` and the architecture (`-DKokkos_ARCH_AMD_GFX90A=ON`
+  for MI250X, `-DKokkos_ARCH_AMD_GFX942_APU=ON` for MI300A, which also needs
+  `HSA_XNACK=1` at run time).
+- CUDA and SYCL are not tested.
 
 ### Offline machines (cluster login or compute nodes)
 
@@ -324,8 +332,8 @@ SELL-C-sigma, with fp64 and fp32 values, 32- and 64-bit indices, four orderings,
 shuffled sweep order with rounds, a record of the CPU's actual speed around every
 measurement, and a verification that cannot pass by omission; generated reproducible
 test operators. Since 0.2.0 (unreleased): a hand-rolled SIMD BSR SpMV and
-fixed-iteration CG kernels, a load-balancing `schedule` axis, mixed precision and
-the cost of the timer measured on every run. What changed, what is compatible and the known limitations are in
+fixed-iteration CG kernels, a load-balancing `schedule` axis, mixed precision,
+the cost of the timer measured on every run, AMD GPUs (HIP) and block ELLPACK. What changed, what is compatible and the known limitations are in
 [CHANGELOG.md](CHANGELOG.md).
 
 ## Contributing

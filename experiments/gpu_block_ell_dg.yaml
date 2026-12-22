@@ -1,0 +1,50 @@
+# SLAKO, block ELLPACK against the formats of KokkosKernels on a GPU, on the DG blocks of
+# a neutron diffusion operator: 4 (P1), 8 (Q1) and 10 (P2). The P1 and P2 grids are those
+# of one KAIST energy group.
+schema: slako/experiment/v1
+name: gpu_block_ell_dg
+
+description: >
+  SpMV on structured DG operators, fp64 and fp32: CSR, ELLPACK and BSR through
+  KokkosKernels, block ELLPACK by hand, flat and in teams of 64 cells. BSR is measured
+  with the default algorithm (a vendor library if there is one) and with KokkosKernels'
+  own: a comparison against the default only can be a comparison against the slower one.
+
+matrices:
+  - {id: kaist_p1, source: dg_structured, params: {nx: 170, ny: 170, nz: 19, p: 1, basis: pk}}
+  - {id: kaist_p2, source: dg_structured, params: {nx: 170, ny: 170, nz: 19, p: 2, basis: pk}}
+  - {id: gen_q1_96, source: dg_structured, params: {nx: 96, ny: 96, nz: 96, p: 1}}
+
+kernels:
+  - spmv
+  - spmv_bell
+  - name: spmv_bell_team
+    params: {team_cells: 64}
+
+axes:
+  format: [csr, ell, bsr, bell]
+  block_size: [1, 4, 8, 10]
+  spmv_algorithm: [default, native]
+  arith: [fp64, fp32]
+  reorder: [natural]
+
+constraints:
+  - {when: {format: csr},            require: {block_size: 1}}
+  - {when: {format: ell},            require: {block_size: 1, spmv_algorithm: default}}
+  - {when: {format: bell},           require: {spmv_algorithm: default}}
+  - {when: {kernel: spmv},           require: {format: [csr, ell, bsr]}}
+  - {when: {kernel: spmv_bell},      require: {format: bell}}
+  - {when: {kernel: spmv_bell_team}, require: {format: bell}}
+  - {when: {matrix: kaist_p1, format: [bsr, bell]},  require: {block_size: 4}}
+  - {when: {matrix: kaist_p2, format: [bsr, bell]},  require: {block_size: 10}}
+  - {when: {matrix: gen_q1_96, format: [bsr, bell]}, require: {block_size: 8}}
+
+verify:
+  enabled: true
+  reference: {kernel: spmv, format: csr, block_size: 1, spmv_algorithm: default,
+              arith: fp64, reorder: natural}
+  rel_2norm_tol: 1.0e-12
+
+measure: {rounds: 3, bandwidth: true, bandwidth_array_mib: 1024}
+output:
+  dir: results

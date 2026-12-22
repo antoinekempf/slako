@@ -110,9 +110,9 @@ print(points[["cfg.format", "provenance.concurrency", "rounds",
 # 4. Scaling with the thread count, per point (medians over the rounds and passes).
 scaling = strong_scaling(steady)
 
-# 5. The share of the machine's read bandwidth each point reaches, between the two traffic models.
+# 5. The share of the machine's memory bandwidth each point reaches, between the two traffic models.
 print(points[["cfg.format", "derived.read_bw_fraction_lo", "derived.read_bw_fraction_hi",
-              "bandwidth.read_gbps"]])
+              "bandwidth.read_gbps", "bandwidth.triad_gbps"]])
 ```
 
 `flag_unsteady` marks and drops nothing; whether a flagged point is usable is your call. If every
@@ -169,4 +169,10 @@ rounds, not a bare median.
 - **Padding is traffic, not work:** a padded format moves more bytes for the same flops, which is
   its cost, and `GFLOP/s` stays comparable across formats because flops count only useful entries.
 - **A reordering costs once** (`reorder_time_s`), not per SpMV: say which you are comparing.
+- **The default algorithm is not always the fast one.** On a GPU, KokkosKernels' `default` BSR
+  SpMV can be the vendor library's: on an MI250X and an MI300A it was the faster one for blocks
+  of 4 and about twice slower than `native` for blocks of 10 in fp32. Measure both before
+  comparing a hand-rolled kernel with "KokkosKernels".
+- **On a GPU the clock is not watched.** `environment.*` samples the host's CPU: a steady record
+  there says nothing about the device. Rounds and the confidence interval still do.
 - **`flush_cache` is off** and unvalidated; the cache regime is set by the matrix size.

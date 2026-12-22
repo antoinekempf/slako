@@ -86,7 +86,23 @@ add_custom_target(slako_git_sha
 # objects. In a static archive the linker drops any translation unit whose
 # symbols are never referenced -- the registry ends up empty, with no error and
 # no warning. A very confusing failure the first time it happens.
+#
+# SpmvKernel is the slow one to compile: one generated file per type combination (vectors,
+# index, matrix values), so that they build in parallel.
+set(SLAKO_SPMV_SOURCES)
+foreach(types "double;double" "float;float" "double;float")
+  list(GET types 0 SLAKO_S)
+  list(GET types 1 SLAKO_V)
+  foreach(bits 32 64)
+    set(SLAKO_I std::int${bits}_t)
+    set(out ${SLAKO_GENERATED_DIR}/SpmvKernel_${SLAKO_S}_${SLAKO_V}_int${bits}.cpp)
+    configure_file(src/kernels/SpmvKernelInst.cpp.in ${out} @ONLY)
+    list(APPEND SLAKO_SPMV_SOURCES ${out})
+  endforeach()
+endforeach()
+
 add_library(slako SHARED
+  ${SLAKO_SPMV_SOURCES}
   src/core/Types.cpp
   src/core/Provenance.cpp
   src/core/Environment.cpp
@@ -105,6 +121,7 @@ add_library(slako SHARED
   src/format/Operator.cpp
   src/kernels/Kernel.cpp
   src/kernels/SpmvKernel.cpp
+  src/kernels/BellSpmvKernel.cpp
   src/kernels/SimdSpmvKernel.cpp
   src/kernels/SimdBsrSpmvKernel.cpp
   src/kernels/CgKernel.cpp
@@ -113,7 +130,8 @@ add_library(slako SHARED
   src/engine/Reporter.cpp)
 
 add_dependencies(slako slako_git_sha)
-target_include_directories(slako PRIVATE ${SLAKO_GENERATED_DIR})
+target_include_directories(slako PRIVATE ${SLAKO_GENERATED_DIR}
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/kernels)
 target_include_directories(slako PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)

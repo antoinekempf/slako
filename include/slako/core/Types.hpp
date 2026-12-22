@@ -20,7 +20,11 @@ using scalar_t = double;
 // column by column. It is KokkosKernels' own SellMatrix (which holds a single
 // slice) and runs on KokkosKernels' `spmv`; it is the one-slice limit of sell, and
 // the reason that one is SLAKO's own.
-enum class Format { Csr, Bsr, Sell, Ell };
+//
+// bell: block ELLPACK, SLAKO's own storage (KokkosKernels has none), run by the
+// `spmv_bell` kernel: dense blocks as in bsr, every block row padded to the longest one,
+// and the values stored column by column over the whole matrix as in ell.
+enum class Format { Csr, Bsr, Sell, Ell, Bell };
 
 // Parameters of Format::Sell. c: rows per slice (the SIMD-friendly height; 1 to
 // kSellMaxC). sigma: rows are sorted by decreasing length inside windows of

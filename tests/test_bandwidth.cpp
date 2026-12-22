@@ -15,6 +15,7 @@
 #include <slako/engine/ExperimentSpec.hpp>
 #include <slako/engine/Reporter.hpp>
 #include <slako/engine/Runner.hpp>
+#include <slako/kernels/KernelUtil.hpp>
 
 namespace {
 
@@ -40,7 +41,10 @@ int main(int argc, char** argv) {
     // Pure reads are at least in the same league as the triad, which moves three
     // arrays. A reduction made of one chain of dependent additions is latency-bound and
     // lands far below it (a tenth, on one core): that is not a bandwidth measurement.
-    const auto big = slako::measure_bandwidth(std::size_t(32) << 20, 3);
+    // On a GPU, launching a reduction and fetching its result costs as much as reading
+    // tens of MiB: arrays large enough for that not to count.
+    const auto big =
+        slako::measure_bandwidth(std::size_t(slako::kOnGpu ? 1024 : 32) << 20, 3);
     assert(big.read_gbps > 0.3 * big.triad_gbps);
     assert(bw.array_bytes == double(std::size_t(8) << 20));
     assert(bw.concurrency ==

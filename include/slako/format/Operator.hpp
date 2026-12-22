@@ -79,6 +79,21 @@ class OperatorT {
     Kokkos::View<Index*, exec_space> row_of_slot;
   };
 
+  // Block ELLPACK storage: block rows of `block` rows, each padded to `width` blocks.
+  // Entry (r, k*block + j) -- row r, k-th block, j-th column of the block -- is at
+  // r + (k*block + j) * num_rows, so the rows of one column of entries are contiguous:
+  // on a GPU with one thread per row, neighbouring threads read neighbouring values.
+  // One column index per block, block row I's k-th at I + k * num_block_rows. A padding
+  // block repeats the row's last block column, with zero values: it reads nothing new.
+  struct bell_t {
+    Index num_rows = 0;
+    Index num_block_rows = 0;
+    Index block = 1;
+    Index width = 0;
+    Kokkos::View<Index*, exec_space> entries;
+    Kokkos::View<Value*, exec_space> values;
+  };
+
   // Builds the device operator from the host ground truth. Transfer and
   // conversion are timed and exposed through conversion_time_s(): they belong
   // to the setup phase, never to the kernel measurement.
@@ -154,6 +169,7 @@ class OperatorT {
   const bsr_t& bsr() const { return bsr_; }
   const sell_t& sell() const { return sell_; }
   const ell_t& ell() const { return ell_; }
+  const bell_t& bell() const { return bell_; }
   // Entries per row of the ELLPACK operator (the longest row); 0 for other formats.
   Index ell_width() const { return ell_width_; }
 
@@ -166,7 +182,7 @@ class OperatorT {
 
  private:
   Format format_ = Format::Csr;
-  std::int64_t num_cols_ = 0;  // SELL only; CSR and BSR keep it in their matrix
+  std::int64_t num_cols_ = 0;  // SELL and BELL only; the others keep it in their matrix
   Reorder reorder_ = Reorder::Natural;
   std::uint64_t reorder_seed_ = 0;
   // The permutation is a host-computed int32 artefact used only outside the
@@ -179,6 +195,7 @@ class OperatorT {
   bsr_t bsr_;
   sell_t sell_;
   ell_t ell_;
+  bell_t bell_;
   Index ell_width_ = 0;
   double stored_values_ = 0.0;
   double fill_ratio_ = 1.0;

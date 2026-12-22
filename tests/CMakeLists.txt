@@ -4,6 +4,7 @@ set(SLAKO_TESTS
   adaptive
   arith_index
   bandwidth
+  bell
   bsr_simd
   cg
   core

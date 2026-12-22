@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: CeCILL-B
+#include <algorithm>
 #include <slako/core/Provenance.hpp>
 #include <slako/engine/Reporter.hpp>
 
@@ -30,10 +31,15 @@ DerivedMetrics DerivedMetrics::from(const RunRecord& r, const std::string& stati
     d.ci95_coverage = ci.coverage;
     d.ci95_rel_halfwidth = (ci.hi - ci.lo) / 2.0 / r.samples.median();
   }
-  const auto ceiling = r.bandwidth.find("read_gbps");
-  if (ceiling != r.bandwidth.end() && ceiling->second > 0.0) {
-    d.read_bw_fraction_lo = d.gbps_min / ceiling->second;
-    d.read_bw_fraction_hi = d.gbps_max / ceiling->second;
+  // The best the machine was seen to do, reading or in the triad: on a GPU a reduction
+  // does not reach the speed of the memory (905 GB/s for a triad at 1289 on an MI250X).
+  double ceiling = 0.0;
+  for (const char* key : {"read_gbps", "triad_gbps"})
+    if (const auto it = r.bandwidth.find(key); it != r.bandwidth.end())
+      ceiling = std::max(ceiling, it->second);
+  if (ceiling > 0.0) {
+    d.read_bw_fraction_lo = d.gbps_min / ceiling;
+    d.read_bw_fraction_hi = d.gbps_max / ceiling;
   }
   return d;
 }
@@ -116,7 +122,7 @@ class ConsoleReporter final : public Reporter {
  private:
   // Wide enough for the longest ids shipped in experiments/ with a gap after.
   static constexpr int kMatrixW = 26;
-  static constexpr int kKernelW = 11;
+  static constexpr int kKernelW = 16;
   std::ostream& os_;
   std::string statistic_;
   bool header_ = false;

@@ -64,8 +64,15 @@ class Registry {
 
 #define SLAKO_CONCAT_(a, b) a##b
 #define SLAKO_CONCAT(a, b) SLAKO_CONCAT_(a, b)
-#define SLAKO_REGISTER(REGISTRY_T, KEY, DESC, LAMBDA)                                   \
-  namespace {                                                                           \
-  const bool SLAKO_CONCAT(slako_reg_, __LINE__) = REGISTRY_T::instance().add(KEY, DESC, \
-                                                                             LAMBDA);   \
+// The lambda is wrapped in a function named after the line rather than handed to add()
+// directly: compiling for HIP, clang gives every lambda written at namespace scope in a
+// file the same symbol, so all the names of the file would create the class registered
+// last -- silently, with records labelled with the wrong kernel.
+#define SLAKO_REGISTER(REGISTRY_T, KEY, DESC, LAMBDA)                                 \
+  namespace {                                                                         \
+  typename REGISTRY_T::creator_t::result_type SLAKO_CONCAT(slako_make_, __LINE__)() { \
+    return (LAMBDA)();                                                                \
+  }                                                                                   \
+  const bool SLAKO_CONCAT(slako_reg_, __LINE__) =                                     \
+      REGISTRY_T::instance().add(KEY, DESC, &SLAKO_CONCAT(slako_make_, __LINE__));    \
   }

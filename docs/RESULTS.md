@@ -59,7 +59,7 @@ df = df.sort_values("provenance.timestamp_utc").drop_duplicates(
 | `timing.samples_s` | **one sample per repetition**, never a total divided by N. Re-derive any statistic you prefer from them |
 | `timing.batch`, `timing.timer_overhead_s` | runs timed together per sample (`measure.batch`) and what a timer read plus a fence cost on this machine, measured at the start of the run; `derived.timer_overhead_fraction` is the second over a sample (`batch` runs). Above 5% the point is `notes.short_kernel` and marked `!` in the table: its time is mostly the cost of measuring it |
 | `timing.setup_time_s` | conversion, handle creation, allocation, reordering: untimed by contract, reported so you can apply your own amortization |
-| `derived` | computed in exactly one place (`DerivedMetrics`), from the samples and `cost`: `time_s` is the median (or min), `gflops = flops / time_s`, `gbps_min/max = bytes_min/max / time_s`, `rel_mad = MAD / median`, `time_ci95_lo_s` / `time_ci95_hi_s` / `ci95_rel_halfwidth` / `ci95_coverage` (the 95% confidence interval of the median time, see below); with a `bandwidth` block also `read_bw_fraction_lo/hi`, the two GB/s over the machine's measured read bandwidth |
+| `derived` | computed in exactly one place (`DerivedMetrics`), from the samples and `cost`: `time_s` is the median (or min), `gflops = flops / time_s`, `gbps_min/max = bytes_min/max / time_s`, `rel_mad = MAD / median`, `time_ci95_lo_s` / `time_ci95_hi_s` / `ci95_rel_halfwidth` / `ci95_coverage` (the 95% confidence interval of the median time, see below); with a `bandwidth` block also `read_bw_fraction_lo/hi`, the two GB/s over the machine's measured bandwidth |
 | `bandwidth` | the memory-bandwidth ceiling of the machine at this thread count, measured once at the start of the run (absent if `measure.bandwidth` is off): see below |
 | `verification` | relative 2-norm against the sweep's reference point (see `docs/EXPERIMENTS.md`). `performed: false` if verification was off or the kernel has no vector output |
 | `provenance` | everything needed to reproduce the number: see below |
@@ -69,8 +69,8 @@ df = df.sort_values("provenance.timestamp_utc").drop_duplicates(
 | key | from | meaning |
 |---|---|---|
 | `conversion_time_s` | all kernels | host-to-device copy, CSR-to-BSR conversion and reordering |
-| `fill_ratio` | `spmv`, `spmv_sell` | stored values / useful nonzeros. 1.0 for CSR; above 1 for a BSR block size that pads blocks with structural zeros, and for SELL padding |
-| `stored_values` | `spmv`, `spmv_sell` | values actually stored, padding included |
+| `fill_ratio` | `spmv`, `spmv_sell`, `spmv_bell`, `spmv_bell_team` | stored values / useful nonzeros. 1.0 for CSR; above 1 for a BSR block size that pads blocks with structural zeros, and for SELL and block ELLPACK padding |
+| `stored_values` | `spmv`, `spmv_sell`, `spmv_bell`, `spmv_bell_team` | values actually stored, padding included |
 | `sell_c`, `sell_sigma`, `sell_slices` | `spmv_sell` | slice height, sorting window and number of slices of the SELL operator |
 | `num_vectors`, `vector_layout` | `spmv`, `spmv_simd`, `spmv_sell` | right-hand sides the point ran with and the layout of X and Y (the layout is meaningless for one vector) |
 | `arith`, `index_type` | `spmv`, `spmv_simd` | the value and index widths the point actually ran with, as opposed to the ones the config asked for |
@@ -79,6 +79,7 @@ df = df.sort_values("provenance.timestamp_utc").drop_duplicates(
 | `simd_gather` | `spmv_simd`, `spmv_sell_simd` | `native` when `x` is fetched with Kokkos' gather (fp64), `emulated` when it is loaded lane by lane (fp32: Kokkos 5.2.2 has no usable fp32 gather on AVX2). Not the same kernel: keep it in mind when comparing fp32 and fp64 timings of `spmv_simd` |
 | `schedule`, `static_imbalance`, `schedule_parts` | the hand-rolled kernels | how rows were shared between threads; how unbalanced an equal-rows split is on this matrix at this thread count (the busiest thread's entries over the mean: 1 is perfect, 3 means 3x its share), whatever schedule ran; and the parts handed out by `balanced`. `static_imbalance` is structural, so it is readable without any timing |
 | `block_layout`, `simd_abi`, `repack_time_s` | `spmv_bsr_simd` (the first two also `cg_bsr_simd`, `cg_bsr_scalar`) | the blocks as the kernel reads them (`column_major`), the SIMD type (`native` or `scalar`), and the time `setup()` spent repacking them, which is not in the timed region |
+| `bell_width`, `bell_variant`, `team_cells`, `block_unrolled` | `spmv_bell`, `spmv_bell_team` | blocks per block row, padding included; `flat` or `team`; block rows per team (0 for flat); whether the loop over a block's columns was unrolled at compile time (`yes` for blocks of 4, 8, 10, 20 and 27), without which a timing is not comparable |
 | `cg_iters`, `cg_rel_residual`, `cg_blas1` | the CG kernels | iterations per run; the recursive residual `||r|| / ||b||` after the last run (a check that CG converged on this operator, not a timing); `unfused` BLAS-1 |
 | `reorder_time_s` | when `reorder` is not `natural` | time to compute and apply the ordering |
 | `reorder_seed` | when `reorder` is `random` | seed of the random permutation |
@@ -109,16 +110,17 @@ every record carries it:
 
 | key | meaning |
 |---|---|
-| `read_gbps` | a sum over one large array: pure reads, the closest to an SpMV (it reads the matrix and `x` and writes only `y`). Best of several repetitions, as STREAM reports it |
+| `read_gbps` | a sum over one large array: pure reads, the closest to an SpMV (it reads the matrix and `x` and writes only `y`). Best of several repetitions, as STREAM reports it. On a GPU a reduction stays well below the speed of the memory (905 GB/s on an MI250X whose triad runs at 1289): `triad_gbps` is the one to read there |
 | `triad_gbps` | `a = b + s*c`, STREAM's convention: 24 bytes per element (two reads, one write; the write-allocate read some CPUs add is not counted) |
 | `array_bytes` | size of each array: at least 128 MiB and, when the machine reports its last-level cache, at least four times it (STREAM's rule) |
 | `concurrency` | the threads it was measured with |
 
 `derived.read_bw_fraction_lo` and `_hi` are `gbps_min` and `gbps_max` over
-`read_gbps`: **the share of the achievable read bandwidth that the point's two
+the larger of `read_gbps` and `triad_gbps`: **the share of the achievable bandwidth that the point's two
 traffic models reach**, which is the figure comparable between machines and between
 thread counts. Read it with care: a fraction above 1 means the data came from cache,
-not memory (compare `working_set_bytes` with `llc_bytes`), and the fraction is only
+not memory (compare `working_set_bytes` with `llc_bytes`; on a GPU `llc_bytes` is the
+host's and says nothing), and the fraction is only
 as good as the traffic model behind `gbps_min`/`gbps_max`. The console table shows
 it as `bw%` (`lo-hi`, in percent).
 
@@ -182,7 +184,8 @@ Captured once per process and written on **every** line, so a file stays
 meaningful after being concatenated with another: SLAKO and Kokkos /
 KokkosKernels versions, git commit of SLAKO (with `-dirty` if the tree had
 uncommitted changes to tracked files when it was built; see below), compiler and flags, build
-type, Kokkos execution space and `concurrency`, `cpu_model`, `llc_bytes`,
+type, Kokkos execution space and `concurrency`, `cpu_model`, `gpu_model` (`none` on a host
+build) and `HSA_XNACK`, `llc_bytes`,
 `OMP_NUM_THREADS` / `OMP_PROC_BIND` / `OMP_PLACES`, and, under SLURM, the job id,
 partition, tasks and CPUs per task. The machine's hostname is deliberately not
 recorded.

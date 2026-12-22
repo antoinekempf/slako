@@ -17,7 +17,7 @@ namespace slako {
 //   rel_mad  = mad / median                   stability, not an error bar
 //   timer_overhead_fraction = timer_overhead / (batch * time): the share of a sample
 //                             that is the cost of timing it
-//   read_bw_fraction_lo/hi = gbps_min/max / the machine's measured read bandwidth
+//   read_bw_fraction_lo/hi = gbps_min/max / the larger of read_gbps and triad_gbps
 //                             (only if the record carries one)
 //
 // A fraction above 1 means the data came from cache, not from memory: compare

@@ -115,7 +115,7 @@ every record carries it:
 | `concurrency` | the threads it was measured with |
 
 `derived.read_bw_fraction_lo` and `_hi` are `gbps_min` and `gbps_max` over
-`read_gbps`: **the share of the achievable read bandwidth that the point's two
+the larger of `read_gbps` and `triad_gbps`: **the share of the achievable bandwidth that the point's two
 traffic models reach**, which is the figure comparable between machines and between
 thread counts. Read it with care: a fraction above 1 means the data came from cache,
 not memory (compare `working_set_bytes` with `llc_bytes`), and the fraction is only

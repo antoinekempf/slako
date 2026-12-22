@@ -20,7 +20,8 @@ compatible bumps its schema, not just the release number.
 - Compiled for HIP, every kernel or matrix source registered in one file created the last
   one of that file: records could be labelled with a kernel that did not run. Host builds
   were not affected.
-- The read-bandwidth ceiling was too low on a GPU, giving fractions above 100%.
+- Bandwidth fractions (`bw%`) are over the larger of the read and triad bandwidths, not
+  the read one alone, which a GPU reduction measures well below what an SpMV reaches.
 - KokkosKernels' BSR SpMV in mixed precision does not compile on a GPU: that point is
   refused there, with the reason.
 

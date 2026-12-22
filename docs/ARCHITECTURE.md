@@ -5,7 +5,8 @@ ones that were deliberately *not* taken.
 
 ## Lean on KokkosKernels; own only the protocol
 
-SLAKO writes no sparse container and no sparse kernel. `KokkosSparse::spmv`
+SLAKO writes a sparse container or kernel only where KokkosKernels has none to compare with
+(the sections below say which and why). `KokkosSparse::spmv`
 dispatches on matrix type, so the CSR and BSR paths in `SpmvKernel` share one
 body. What SLAKO owns is everything *around* the call: sweep expansion, the
 timing protocol, cost models, verification, provenance, serialization.
@@ -86,8 +87,9 @@ Its `simd_width` record says what the build actually gave: **1 on a Kokkos built
 without an architecture flag**, which is what the default installs here are, and
 then it is a scalar loop under another name.
 
-`C` is limited to 64 (a fixed array of partial sums per slice). Only host
-execution spaces have been run, though the kernel uses plain Kokkos.
+`C` is limited to 64 (a fixed array of partial sums per slice). The kernel is
+plain Kokkos and gives the right answer on a GPU, but one thread there takes a whole
+slice, which is a layout for SIMD units: its GPU timings say little.
 
 ## The SIMD BSR kernel repacks its blocks
 
@@ -103,6 +105,44 @@ pages are first touched by the thread that reads them. The loop lives in
 `kernels/BsrSimdCore.hpp`, shared with the CG kernels. `abi: scalar` instantiates
 it with Kokkos' 1-lane SIMD type: same layout, same loop, no SIMD, which isolates
 what the width brings.
+
+## Block ELLPACK is a GPU layout
+
+BSR saves the column indices but stores its values block after block, so on a GPU with
+one thread per row neighbouring threads read values a block row apart. ELLPACK has the
+regular access but one index per value. `format: bell` (`OperatorT::bell_t`) has both: one
+index per block, and the values column by column over the whole matrix, entry (r, c) at
+`r + c * num_rows`. KokkosKernels 5.2.2 has no such format, so it is SLAKO's own, with
+its own kernels; `spmv` refuses it.
+
+- `spmv_bell` gives each row to one thread. One thread per block row was tried first,
+  outside SLAKO: on an MI250X it was 2.4 times slower for blocks of 10.
+- `spmv_bell_team` lets a team of block rows copy the `x` entries it needs to scratch
+  memory once, since the rows of a block row read the same ones. The best team size
+  depends on the device, hence a parameter; it is a separate name because an experiment
+  takes each kernel once.
+- The loop over a block's columns has a compile-time bound for the usual DG blocks and a
+  runtime one otherwise, reported as `block_unrolled`. This is the one place where the block
+  size is a template parameter: here SLAKO owns the inner loop.
+
+It pads every block row to the longest one: right for a DG operator on a grid, where only
+boundary cells pad, wrong for an irregular matrix.
+
+## Registration goes through a named function
+
+`SLAKO_REGISTER` wraps the lambda it is given in a function named after the line. Handing
+the lambda itself to the registry is wrong when compiling for HIP: clang (17 and ROCm 6.4)
+gives every lambda written at namespace scope in one file the same symbol, so every name
+registered in that file created the last class, with no error and records labelled with a
+kernel that had not run. `test_core` registers two classes in one file for that reason.
+
+## SpmvKernel is one file per type combination
+
+`SpmvKernel` instantiates all of KokkosKernels' SpMV for six combinations of types, which
+took more than ten minutes in one file with a GPU compiler. `SpmvKernelImpl.hpp` holds the
+implementation, and CMake generates one source file per combination from
+`SpmvKernelInst.cpp.in`. A new combination goes in the list in `CMakeLists.txt` **and** in
+the `extern template` declarations of `SpmvKernel.hpp`.
 
 ## CG compares SpMVs, not solvers
 

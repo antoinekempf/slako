@@ -332,8 +332,8 @@ SELL-C-sigma, with fp64 and fp32 values, 32- and 64-bit indices, four orderings,
 shuffled sweep order with rounds, a record of the CPU's actual speed around every
 measurement, and a verification that cannot pass by omission; generated reproducible
 test operators. Since 0.2.0 (unreleased): a hand-rolled SIMD BSR SpMV and
-fixed-iteration CG kernels, a load-balancing `schedule` axis, mixed precision and
-the cost of the timer measured on every run. What changed, what is compatible and the known limitations are in
+fixed-iteration CG kernels, a load-balancing `schedule` axis, mixed precision,
+the cost of the timer measured on every run, AMD GPUs (HIP) and block ELLPACK. What changed, what is compatible and the known limitations are in
 [CHANGELOG.md](CHANGELOG.md).
 
 ## Contributing

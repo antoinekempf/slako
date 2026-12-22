@@ -37,6 +37,8 @@ rather than run a different experiment from the one you wrote
 | `experiments/v4_cg_dg_p1.yaml` | 20 CG iterations with the KokkosKernels SpMV, CSR against BSR 8x8 |
 | `experiments/v5_cg_simd_dg_p1.yaml`, `v6_cg_simd_rounds.yaml` | the same with `cg_bsr_simd` added (V6: in three rounds) |
 | `experiments/v8_cg_scalar_rounds.yaml` | `cg_csr`, `cg_bsr`, `cg_bsr_simd` and `cg_bsr_scalar` on the two largest DG-Q1 meshes, in rounds |
+| `experiments/gpu_spmv_dg_q1.yaml` | the formats of KokkosKernels on a GPU: CSR, ELLPACK and BSR 8x8 on DG-Q1, in fp64, fp32 and mixed precision |
+| `experiments/gpu_block_ell_dg.yaml` | block ELLPACK, flat and in teams, against CSR, ELLPACK and BSR (default and native algorithms) on a GPU, for blocks of 4, 8 and 10 |
 | `experiments/rcm_reordering.yaml` | what a reverse Cuthill-McKee ordering buys, on an unstructured FEM operator, from a random and from a sweep numbering |
 
 All are meant as templates. Read their comments: they explain the choice of
@@ -111,7 +113,7 @@ Every axis value is read as a string; `block_size: [4]` and `["4"]` are the same
 | `sell_sigma` | any positive integer | for `sell` (default 1): rows are sorted by decreasing length inside windows of `sigma` consecutive rows before slicing, to cut the padding. 1 is no sorting; a window of the whole matrix is the most a sort can do. With `sigma` > 1 the kernel writes `y` through the row permutation, and that indirect write is in the timed region |
 | `block_size` | any positive integer | must be 1 for `csr`; must divide the row count for `bsr` and `bell` |
 | `spmv_algorithm` | `default`, `fast_setup`, `native`, `native_merge_path` | KokkosKernels' SpMV algorithms. `native_merge_path` is rejected by KokkosKernels for BSR: prune it with a constraint |
-| `arith` | `fp64`, `fp32`, `mixed` | precision of the stored values and of the vectors. `fp64`: everything in double. `fp32`: everything in float, including the sums. `mixed`: the matrix values in float, `x`, `y` and the sums in double: an SpMV mostly reads the matrix, so this cuts most of fp64's traffic while only rounding the matrix entries, once. The matrix is always generated or read in fp64 and converted when the operator is built; the conversion is part of `setup_time_s`. `x` is always drawn in fp64 and then converted, so a point and the fp64 reference see the same vector and differ only by rounding. Mixed has one limit, KokkosKernels': its BSR SpMM (several vectors) needs one precision, so `bsr` with `num_vectors` > 1 is refused under `mixed` (CSR, ELL and SELL, and BSR with one vector, work) |
+| `arith` | `fp64`, `fp32`, `mixed` | precision of the stored values and of the vectors. `fp64`: everything in double. `fp32`: everything in float, including the sums. `mixed`: the matrix values in float, `x`, `y` and the sums in double: an SpMV mostly reads the matrix, so this cuts most of fp64's traffic while only rounding the matrix entries, once. The matrix is always generated or read in fp64 and converted when the operator is built; the conversion is part of `setup_time_s`. `x` is always drawn in fp64 and then converted, so a point and the fp64 reference see the same vector and differ only by rounding. Mixed has one limit, KokkosKernels': its BSR SpMM (several vectors) needs one precision, so `bsr` with `num_vectors` > 1 is refused under `mixed` (CSR, ELL and SELL, and BSR with one vector, work). On a GPU its BSR SpMV has the same limit, so `spmv` and `cg_bsr` refuse `bsr` under `mixed` there; `bell` works |
 | `index_type` | `int32`, `int64` | width of the column indices **and** of the row offsets. 64-bit indices increase the traffic of the same matrix: this axis measures that cost, it does not lift the size limit (matrix sources still produce 32-bit-indexed matrices) |
 | `num_vectors` | any positive integer | number of right-hand sides: 1 is SpMV, more is SpMM (`Y = A X`, X and Y with that many columns). Column `j` of X is drawn from `seed + j`, independently of the count, so column 0 is always the vector of the single-vector reference. Supported by `spmv`, `spmv_simd` (up to 16 vectors) and `spmv_sell` (`sell_c` * `num_vectors` at most 1024); each reads the matrix once whatever the count |
 | `vector_layout` | `left`, `right` | layout of X and Y when `num_vectors` > 1: `left` is column-major (each vector contiguous, KokkosKernels' native layout), `right` is row-major (the values of one row contiguous). At one vector they are the same, so prune the duplicates with `when: {num_vectors: 1}` / `require: {vector_layout: left}` |
@@ -125,7 +127,8 @@ An axis you leave out takes its first/default value (`csr`, 1, `default`,
 `vector_layout` to `spmv`, `spmv_simd` and `spmv_sell` (not `spmv_sell_simd`);
 `sell_c` and `sell_sigma` to the two SELL kernels. `spmv_sell_simd` also needs
 `sell_c` to be a multiple of the SIMD width. `spmv_bsr_simd` and the CG kernels
-take one vector and the `default` algorithm; `spmv_bsr_simd`, `cg_bsr_simd` and
+take one vector and the `default` algorithm, as do `spmv_bell` and `spmv_bell_team`, which
+need `format: bell` and `schedule: static`; `spmv_bsr_simd`, `cg_bsr_simd` and
 `cg_bsr_scalar` need `bsr` with `block_size` 2, 4, 8 or 16, and a SIMD width that
 divides it (an 8-lane build refuses `block_size` 4). The CG kernels refuse `reorder`
 other than `natural`. The cost model (`bytes_min`,
@@ -142,6 +145,7 @@ Passed as `kernels: [{name: ..., params: {...}}]`, read by the kernel only:
 | kernel | param | values | meaning |
 |---|---|---|---|
 | `spmv_bsr_simd` | `abi` | `native` (default), `scalar` | `scalar` runs the same repacked layout and loop on a 1-lane SIMD type. Give the two variants two experiments (or two names): the parameter is not part of `run_id` |
+| `spmv_bell_team` | `team_cells` | positive integer, default 64 | block rows per team. The team copies the `x` entries they read to scratch memory first, `team_cells * blocks per row * block_size` values, so a size that does not fit is refused. Not part of `run_id` either. `spmv_bell`, the flat kernel, refuses it |
 | `cg_csr`, `cg_bsr`, `cg_bsr_simd`, `cg_bsr_scalar` | `iters` | positive integer, default 20 | CG iterations per run, always all of them (no convergence test). Only the time per iteration is meaningful; on an ill-conditioned operator the iterate is not a solution |
 
 A CG point verifies its iterate, not `A x`: point `verify.reference` at a CG kernel
@@ -318,7 +322,8 @@ the driver relaunches itself once per count, with `OMP_NUM_THREADS` set and, unl
 you set them, `OMP_PROC_BIND=spread` and `OMP_PLACES=threads`, and every process
 appends to the same result file. Records of different counts have the same `run_id`
 and differ by `provenance.concurrency`. The counts run in the order given (one pass
-reads best ascending); on a Serial build only `--threads 1` is accepted, and a count
+reads best ascending); on a Serial build only `--threads 1` is accepted, a GPU
+build refuses the option (the host's threads are not what it measures), and a count
 above the machine's hardware threads is warned about as oversubscribed.
 
 `--thread-rounds N` makes N passes over the list, each visiting the counts in its own

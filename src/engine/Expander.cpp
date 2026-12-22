@@ -69,11 +69,13 @@ std::vector<RunSpec> expand(const ExperimentSpec& spec) {
 
   // Constraints are checked per kernel, with the kernel's name visible under the
   // key `kernel`: a format only one kernel can run (`format: sell` and
-  // `spmv_sell`) is pruned for the others instead of failing at run time.
+  // `spmv_sell`) is pruned for the others instead of failing at run time. Likewise the
+  // matrix's id under `matrix`: the block size to use is a property of the matrix.
   auto allowed = [&](const std::map<std::string, std::string>& c,
-                     const std::string& kernel) {
+                     const std::string& kernel, const std::string& matrix) {
     auto with_kernel = c;
     with_kernel["kernel"] = kernel;
+    with_kernel["matrix"] = matrix;
     for (const auto& con : spec.constraints)
       if (!satisfies(with_kernel, con)) return false;
     return true;
@@ -84,7 +86,7 @@ std::vector<RunSpec> expand(const ExperimentSpec& spec) {
   for (const auto& m : spec.matrices)
     for (const auto& k : spec.kernels)
       for (const auto& c : configs)
-        if (allowed(c, k.name)) out.push_back(RunSpec{m.id, k.name, c});
+        if (allowed(c, k.name, m.id)) out.push_back(RunSpec{m.id, k.name, c});
   return out;
 }
 

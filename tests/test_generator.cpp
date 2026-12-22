@@ -2,6 +2,7 @@
 #include <cassert>
 #include <cmath>
 #include <iostream>
+#include <string>
 
 #include <Kokkos_Core.hpp>
 #include <slako/io/MatrixBundle.hpp>
@@ -20,13 +21,15 @@ namespace {
 //
 // Checking these across three polynomial orders is what makes the (p+1)^3
 // generalisation trustworthy rather than tuned to one case.
-void check(const char* id, int nx, int ny, int nz, int p) {
-  const int nb = (p + 1) * (p + 1) * (p + 1);
+void check(const char* id, int nx, int ny, int nz, int p, const char* basis = "qk") {
+  const int nb = std::string(basis) == "pk" ? (p + 1) * (p + 2) * (p + 3) / 6
+                                            : (p + 1) * (p + 1) * (p + 1);
   const auto& b = slako::load_matrix_cached(id, "dg_structured",
                                             {{"nx", std::to_string(nx)},
                                              {"ny", std::to_string(ny)},
                                              {"nz", std::to_string(nz)},
-                                             {"p", std::to_string(p)}});
+                                             {"p", std::to_string(p)},
+                                             {"basis", basis}});
 
   const long n_cells = static_cast<long>(nx) * ny * nz;
   assert(b.rows == n_cells * nb);
@@ -49,6 +52,9 @@ int main(int argc, char** argv) {
     // operator. Reproducing its statistics is what licenses replacing the
     // MatrixMarket file with a generated matrix.
     check("gen_q1", 10, 10, 10, 1);
+    // Full-degree bases: 4 DOFs per cell for P1, 10 for P2.
+    check("gen_pk1", 10, 9, 8, 1, "pk");
+    check("gen_pk2", 6, 5, 4, 2, "pk");
     const auto& q1 =
         slako::load_matrix_cached("gen_q1", "dg_structured",
                                   {{"nx", "10"}, {"ny", "10"}, {"nz", "10"}, {"p", "1"}});

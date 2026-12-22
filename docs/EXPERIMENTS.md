@@ -106,10 +106,10 @@ Every axis value is read as a string; `block_size: [4]` and `["4"]` are the same
 
 | axis | values | notes |
 |---|---|---|
-| `format` | `csr`, `bsr`, `sell`, `ell` | `sell` is SELL-C-sigma (sliced ELLPACK), run only by the `spmv_sell` kernel: KokkosKernels' `spmv` refuses it. `ell` is plain ELLPACK (every row padded to the longest row of the matrix), KokkosKernels' own single-slice `SellMatrix`, run by `spmv`; its SpMV has no algorithm choice and is rank-1 only, so it needs `spmv_algorithm: default` and `num_vectors: 1`. Both need `block_size` 1. The padded formats are refused, with the numbers, if their storage would take more than 80% of the physical memory (ELLPACK on an irregular matrix can ask for hundreds of times the matrix); `SLAKO_MAX_STORAGE_BYTES` sets the limit yourself |
+| `format` | `csr`, `bsr`, `sell`, `ell`, `bell` | `sell` is SELL-C-sigma (sliced ELLPACK), run only by the `spmv_sell` kernel: KokkosKernels' `spmv` refuses it. `ell` is plain ELLPACK (every row padded to the longest row of the matrix), KokkosKernels' own single-slice `SellMatrix`, run by `spmv`; its SpMV has no algorithm choice and is rank-1 only, so it needs `spmv_algorithm: default` and `num_vectors: 1`. Both need `block_size` 1. `bell` is block ELLPACK, SLAKO's own storage: dense blocks with one column index each like `bsr`, every block row padded to the longest one, values stored column by column over the whole matrix like `ell`. It is run by `spmv_bell` and `spmv_bell_team` only. The padded formats are refused, with the numbers, if their storage would take more than 80% of the physical memory (ELLPACK on an irregular matrix can ask for hundreds of times the matrix); `SLAKO_MAX_STORAGE_BYTES` sets the limit yourself |
 | `sell_c` | 1 to 64 | rows per slice, for `sell` (default 8). The slice is stored column by column, so a SIMD unit or a warp walks `C` rows in lockstep; every slice is padded to its longest row |
 | `sell_sigma` | any positive integer | for `sell` (default 1): rows are sorted by decreasing length inside windows of `sigma` consecutive rows before slicing, to cut the padding. 1 is no sorting; a window of the whole matrix is the most a sort can do. With `sigma` > 1 the kernel writes `y` through the row permutation, and that indirect write is in the timed region |
-| `block_size` | any positive integer | must be 1 for `csr`; must divide the row count for `bsr` |
+| `block_size` | any positive integer | must be 1 for `csr`; must divide the row count for `bsr` and `bell` |
 | `spmv_algorithm` | `default`, `fast_setup`, `native`, `native_merge_path` | KokkosKernels' SpMV algorithms. `native_merge_path` is rejected by KokkosKernels for BSR: prune it with a constraint |
 | `arith` | `fp64`, `fp32`, `mixed` | precision of the stored values and of the vectors. `fp64`: everything in double. `fp32`: everything in float, including the sums. `mixed`: the matrix values in float, `x`, `y` and the sums in double: an SpMV mostly reads the matrix, so this cuts most of fp64's traffic while only rounding the matrix entries, once. The matrix is always generated or read in fp64 and converted when the operator is built; the conversion is part of `setup_time_s`. `x` is always drawn in fp64 and then converted, so a point and the fp64 reference see the same vector and differ only by rounding. Mixed has one limit, KokkosKernels': its BSR SpMM (several vectors) needs one precision, so `bsr` with `num_vectors` > 1 is refused under `mixed` (CSR, ELL and SELL, and BSR with one vector, work) |
 | `index_type` | `int32`, `int64` | width of the column indices **and** of the row offsets. 64-bit indices increase the traffic of the same matrix: this axis measures that cost, it does not lift the size limit (matrix sources still produce 32-bit-indexed matrices) |
@@ -171,6 +171,10 @@ constraints:
   - {when: {format: csr},       require: {sell_c: 4, sell_sigma: 1}}
 ```
 
+So is the matrix's id, under the key `matrix`, because the block size to use is a
+property of the matrix:
+`{when: {matrix: kaist_p1, format: bsr}, require: {block_size: 4}}`.
+
 ### Verification
 
 Every point is compared with a **reference point** of the same matrix, using a
@@ -207,7 +211,7 @@ the reference's fails the point with an error rather than being skipped.
 
 | source | params | what it is |
 |---|---|---|
-| `dg_structured` | `nx ny nz p` | sparsity of a discontinuous-Galerkin operator on a structured hexahedral grid; `(p+1)^3` DOFs per cell, dense cell-to-cell blocks, 6 face neighbours. Generated, nothing to download |
+| `dg_structured` | `nx ny nz p`, `basis` = `qk` (default) or `pk` | sparsity of a discontinuous-Galerkin operator on a structured hexahedral grid; `(p+1)^3` DOFs per cell for the tensor basis `qk`, `(p+1)(p+2)(p+3)/6` for the full-degree basis `pk` (4 for P1, 10 for P2), dense cell-to-cell blocks, 6 face neighbours. Generated, nothing to download |
 | `fem_unstructured` | `n`, `seed` (default 1), `numbering` (`random` or `lexicographic`) | P1 finite-element Laplacian on a random Delaunay tetrahedral mesh of `n` nodes; about 16 neighbours per node on average. Pure-Neumann stiffness matrix (singular): for SpMV and ordering, not for solver studies. One scalar DOF per node, so use `csr` |
 | `stencil` | `nx` (`ny`, `nz` default 1), `stencil` = `face` (default) or `box` | a regular grid, the discrete Laplacian with Dirichlet boundaries: 7, 5 or 3 entries a row for `face` in 3D, 2D, 1D, and 27, 9 or 3 for `box`. The most regular structure there is. Generated |
 | `rmat` | `scale` (`2^scale` rows, 1 to 26), `edge_factor` (default 8), `a` `b` `c` (default 0.57 0.19 0.19), `seed` (default 1), `symmetric` (default true), `scramble` (default true) | a power-law graph (R-MAT, as in Graph500): a few rows hold most of the entries and some hold none. Self-loops dropped, repeated edges merged. `scramble: false` leaves the hubs in the first rows, the worst case for a static split of the rows between threads. Generated |

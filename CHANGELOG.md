@@ -8,6 +8,26 @@ compatible bumps its schema, not just the release number.
 ## Unreleased
 
 **Added**
+- HIP is a validated execution space (AMD MI250X and MI300A). Records carry `gpu_model` and
+  `hsa_xnack`; `--threads` is refused on a GPU build.
+- `format: bell`, block ELLPACK, with two kernels: `spmv_bell` (one thread per row) and
+  `spmv_bell_team` (teams of `params: {team_cells: N}` block rows sharing their `x` entries
+  through scratch memory). `experiments/gpu_block_ell_dg.yaml`.
+- `dg_structured` takes `basis: pk`, the full-degree basis: blocks of 4 (P1), 10 (P2).
+- Constraints can name the matrix, under the key `matrix`.
+
+**Fixed**
+- Compiled for HIP, every kernel or matrix source registered in one file created the last
+  one of that file: records could be labelled with a kernel that did not run. Host builds
+  were not affected.
+- The read-bandwidth ceiling was too low on a GPU, giving fractions above 100%.
+- KokkosKernels' BSR SpMV in mixed precision does not compile on a GPU: that point is
+  refused there, with the reason.
+
+**Changed**
+- `SpmvKernel` is compiled as one file per type combination, in parallel.
+
+**Added (host kernels and measurement)**
 - `spmv_bsr_simd`: a hand-rolled BSR SpMV with explicit `Kokkos::simd`. `setup()` repacks
   every block column-major (timed, reported as `repack_time_s`, never inside `run()`), so
   that one block column is a contiguous SIMD load multiplied by one broadcast entry of `x`:

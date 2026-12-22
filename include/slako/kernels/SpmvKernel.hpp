@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: CeCILL-B
 #pragma once
+#include <cstdint>
 #include <memory>
 
 #include <KokkosSparse_spmv.hpp>
@@ -63,5 +64,13 @@ class SpmvKernel final : public Kernel {
       KokkosSparse::SPMVHandle<exec_space, typename op_t::bsr_t, vec_t, vec_t>>
       h_bsr_;
 };
+
+// Instantiated in one source file each: see src/kernels/SpmvKernelImpl.hpp.
+extern template class SpmvKernel<double, std::int32_t>;
+extern template class SpmvKernel<double, std::int64_t>;
+extern template class SpmvKernel<float, std::int32_t>;
+extern template class SpmvKernel<float, std::int64_t>;
+extern template class SpmvKernel<double, std::int32_t, float>;
+extern template class SpmvKernel<double, std::int64_t, float>;
 
 }  // namespace slako

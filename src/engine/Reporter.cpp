@@ -116,7 +116,7 @@ class ConsoleReporter final : public Reporter {
  private:
   // Wide enough for the longest ids shipped in experiments/ with a gap after.
   static constexpr int kMatrixW = 26;
-  static constexpr int kKernelW = 11;
+  static constexpr int kKernelW = 16;
   std::ostream& os_;
   std::string statistic_;
   bool header_ = false;

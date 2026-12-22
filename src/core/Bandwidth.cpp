@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <limits>
 #include <sstream>
+#include <type_traits>
 
 #include <Kokkos_Core.hpp>
 
@@ -58,7 +59,11 @@ BandwidthCeiling measure_bandwidth(std::size_t array_bytes, int repeats) {
   // core, growing with the thread count) and says nothing about memory. Each step
   // here sums a block of independent elements in a tree, which leaves the loads free
   // to run at the speed of the memory.
-  constexpr std::size_t kBlock = 16;
+  //
+  // On a GPU it is the other way round: one element per thread is what lets a warp or
+  // wavefront read a cache line together, and a block per thread is what slows it down.
+  constexpr bool on_gpu = !std::is_same_v<exec_space, Kokkos::DefaultHostExecutionSpace>;
+  constexpr std::size_t kBlock = on_gpu ? 1 : 16;
   const std::size_t blocks = n / kBlock;
   double sink = 0.0;
   auto read = [&]() {
@@ -66,12 +71,16 @@ BandwidthCeiling measure_bandwidth(std::size_t array_bytes, int repeats) {
     Kokkos::parallel_reduce(
         "slako::bw_read", Kokkos::RangePolicy<exec_space>(0, blocks),
         KOKKOS_LAMBDA(const std::size_t j, double& acc) {
-          const std::size_t i = j * kBlock;
-          const double s01 = (b(i) + b(i + 1)) + (b(i + 2) + b(i + 3));
-          const double s23 = (b(i + 4) + b(i + 5)) + (b(i + 6) + b(i + 7));
-          const double s45 = (b(i + 8) + b(i + 9)) + (b(i + 10) + b(i + 11));
-          const double s67 = (b(i + 12) + b(i + 13)) + (b(i + 14) + b(i + 15));
-          acc += (s01 + s23) + (s45 + s67);
+          if (kBlock == 1) {
+            acc += b(j);
+          } else {
+            const std::size_t i = j * kBlock;
+            const double s01 = (b(i) + b(i + 1)) + (b(i + 2) + b(i + 3));
+            const double s23 = (b(i + 4) + b(i + 5)) + (b(i + 6) + b(i + 7));
+            const double s45 = (b(i + 8) + b(i + 9)) + (b(i + 10) + b(i + 11));
+            const double s67 = (b(i + 12) + b(i + 13)) + (b(i + 14) + b(i + 15));
+            acc += (s01 + s23) + (s45 + s67);
+          }
         },
         sum);
     Kokkos::fence();
